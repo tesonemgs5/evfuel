@@ -4,6 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { widgetDisponibile, inviaAlWidget, preparaDatiWidget } from './widget';
 import { ImpostazioniAggiornamenti, inApk } from './aggiornamenti';
 import SezioneStatistiche from './statistiche';
+import { avviaDiario, traccia } from './diario';
+import { PannelloDiario, AvvisoSupabase, PulsantiAntipausa } from './DiarioUI';
 
 // Versione: A.GGG.HHMM + #NN (numero build GitHub Actions, se presente)
 const APP_VERSION = (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev')
@@ -936,6 +938,7 @@ export default function App() {
   // raggiungibile all'ultimo tentativo. Si azzera da solo appena torna la rete.
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
   const [supabaseKo, setSupabaseKo] = useState(false);
+  const [avvisoTick, setAvvisoTick] = useState(0);
   const [codaCount, setCodaCount] = useState(() => leggiCoda().length);
   const supabaseOffline = !isOnline || supabaseKo;
   const onlineRef = useRef(navigator.onLine);
@@ -957,6 +960,7 @@ export default function App() {
     return () => document.head.removeChild(s);
   }, []);
 
+  useEffect(() => avviaDiario(), []);
   useEffect(() => { loadRicariche(); }, []);
 
   // Widget Android: aggiorna i dati ad ogni cambio delle ricariche e quando l'app torna visibile.
@@ -1121,6 +1125,7 @@ export default function App() {
       setSupabaseKo(false);
       return listaCalcolata;
     } catch (e) {
+      traccia('Supabase', 'Caricamento ricariche fallito: ' + (e?.message || e));
       if (locale) showToast('⚠️ Usando dati locali', '#f59e0b');
       segnalaSupabaseOffline();
       return leggiCacheLocale() || [];
@@ -1373,6 +1378,7 @@ export default function App() {
   return (
     <div style={{ fontFamily: 'system-ui,sans-serif', background: theme.bg, color: theme.text, height: '100dvh', maxHeight: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', maxWidth: 480, margin: '0 auto', position: 'relative', boxSizing: 'border-box' }}>
       {toast && <div style={{ position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)', zIndex: 500, padding: '12px 24px', background: toast.color, color: '#fff', borderRadius: 30, fontWeight: 700, whiteSpace: 'nowrap' }}>{toast.msg}</div>}
+      <AvvisoSupabase theme={theme} supabaseKo={supabaseKo} isOnline={isOnline} supabaseUrl={SUPABASE_URL} supabaseKey={SUPABASE_KEY} onRipreso={riattivaSupabase} showToast={showToast} apriTick={avvisoTick} />
       {confirmIdx !== null && <ConfirmDialog messaggio={confirmIdx === 'all' ? 'Vuoi cancellare tutto?' : 'Cancellare la ricarica?'} onConfirm={() => cancellaRicarica(confirmIdx)} onCancel={() => setConfirmIdx(null)} theme={theme} />}
 
       <header style={{
@@ -1388,7 +1394,7 @@ export default function App() {
 
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
           {supabaseOffline ? (
-            <button onClick={riattivaSupabase} title="Tocca per riprovare la sincronizzazione" style={{ padding: '4px 8px', background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.4)', borderRadius: 20, color: '#fff', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 800 }}>
+            <button onClick={() => { setAvvisoTick(t => t + 1); riattivaSupabase(); }} title="Tocca per riprovare e per l'anti-pausa manuale" style={{ padding: '4px 8px', background: 'rgba(255,255,255,0.15)', border: '1px solid rgba(255,255,255,0.4)', borderRadius: 20, color: '#fff', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 800 }}>
               ⚠️ OFFLINE{codaCount > 0 ? ` · ${codaCount} in attesa` : ''}
             </button>
           ) : (
@@ -1640,11 +1646,19 @@ export default function App() {
                   <button onClick={()=>{ const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json'; inp.onchange=importaSupabaseBackup; inp.click(); }} style={{ padding: 10, background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.35)', color: '#10b981', borderRadius: 10, cursor: 'pointer', fontWeight: 700 }}>
                     📥 Importa Supabase
                   </button>
+                  <PulsantiAntipausa theme={theme} supabaseUrl={SUPABASE_URL} supabaseKey={SUPABASE_KEY} onRipreso={riattivaSupabase} showToast={showToast} />
                   <a href={`https://supabase.com/dashboard/project/${SUPABASE_URL.replace('https://','').replace('.supabase.co','')}/editor`} target="_blank" rel="noreferrer" style={{ padding: 10, background: 'rgba(0,229,255,0.1)', border: `1px solid ${theme.accent}`, color: theme.accent, borderRadius: 10, cursor: 'pointer', fontWeight: 700, textAlign: 'center', textDecoration: 'none' }}>
                     🔎 Visualizza Dati
                   </a>
                 </div>
               )}
+            </div>
+
+            <div style={{ background: theme.bg2, border: `1px solid ${theme.border}`, borderRadius: 16, overflow: 'hidden' }}>
+              <div onClick={() => toggleSec('diario')} style={{ padding: 14, fontWeight: 700, cursor: 'pointer', display: 'flex', justifyContent: 'space-between', color: theme.text }}>
+                <span>🧾 Diario (log)</span><span>{openSec.diario ? '▲' : '▼'}</span>
+              </div>
+              {openSec.diario && (<div style={{ padding: 14, borderTop: `1px solid ${theme.border}` }}><PannelloDiario theme={theme} showToast={showToast} /></div>)}
             </div>
 
             {inApk() && (

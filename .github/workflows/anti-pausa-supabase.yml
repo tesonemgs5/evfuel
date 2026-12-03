@@ -1,11 +1,15 @@
 name: Anti-pausa Supabase
 
-# Una richiesta a Supabase domenica e mercoledì alle 03:00 UTC: evita la pausa del piano gratuito per inattività
-# e, se Supabase non risponde, il lavoro fallisce e GitHub manda un avviso.
-# URL e chiave pubblica (anon) sono quelli già presenti in src/App.jsx.
+# Il piano gratuito mette in pausa il progetto se in 7 giorni riceve poca attivita' sul database
+# (la documentazione Supabase parla di «alcune richieste al giorno»). Una richiesta due volte a
+# settimana NON bastava: il progetto e' andato in pausa tra il 22 e il 25 novembre 2026.
+# Ora: ogni 8 ore (3 volte al giorno) 3 letture + 1 scrittura su una tabella dedicata (keepalive.sql).
+# Se Supabase non risponde e il segreto SUPABASE_ACCESS_TOKEN e' presente, prova a riattivare
+# il progetto da solo; il lavoro resta comunque «fallito» cosi' GitHub manda l'avviso.
+# URL e chiave pubblica (anon) sono quelli gia' presenti in src/App.jsx.
 on:
   schedule:
-    - cron: "0 3 * * 0,3"
+    - cron: "17 */8 * * *"
   workflow_dispatch:
 
 permissions:
@@ -14,20 +18,44 @@ permissions:
 jobs:
   controllo:
     runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: src/App.jsx
           sparse-checkout-cone-mode: false
-      - name: Richiesta a Supabase
+      - name: Attivita' su Supabase
         run: |
           SUPA_URL=$(sed -n 's/^const SUPABASE_URL = "\(.*\)";/\1/p' src/App.jsx | head -1)
           SUPA_KEY=$(sed -n 's/^const SUPABASE_KEY = "\(.*\)";/\1/p' src/App.jsx | head -1)
           if [ -z "$SUPA_URL" ] || [ -z "$SUPA_KEY" ]; then echo "URL o chiave non trovati in src/App.jsx"; exit 1; fi
-          CODE=$(curl -s -o /tmp/risposta.txt -w "%{http_code}" \
-            -H "apikey: $SUPA_KEY" -H "Authorization: Bearer $SUPA_KEY" \
-            "$SUPA_URL/rest/v1/ricariche?select=id&limit=1")
-          echo "Risposta di Supabase: HTTP $CODE"
-          if [ "$CODE" -lt 200 ] || [ "$CODE" -ge 300 ]; then
-            echo "Supabase non risponde come previsto"; head -c 300 /tmp/risposta.txt; exit 1
+          REF=$(echo "$SUPA_URL" | sed 's#https://##; s#\.supabase\.co.*##')
+          FALLITO=0
+          for i in 1 2 3; do
+            CODE=$(curl -s -m 20 -o /tmp/risposta.txt -w "%{http_code}" \
+              -H "apikey: $SUPA_KEY" -H "Authorization: Bearer $SUPA_KEY" \
+              "$SUPA_URL/rest/v1/ricariche?select=id&limit=1")
+            echo "Lettura $i: HTTP $CODE"
+            if [ "$CODE" -lt 200 ] || [ "$CODE" -ge 300 ]; then FALLITO=1; head -c 300 /tmp/risposta.txt; echo; break; fi
+            sleep 2
+          done
+          if [ "$FALLITO" = "0" ]; then
+            CODE=$(curl -s -m 20 -o /tmp/scrittura.txt -w "%{http_code}" -X POST \
+              -H "apikey: $SUPA_KEY" -H "Authorization: Bearer $SUPA_KEY" \
+              -H "Content-Type: application/json" -H "Prefer: resolution=merge-duplicates,return=minimal" \
+              -d "{\"id\":1,\"ultimo\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" \
+              "$SUPA_URL/rest/v1/keepalive?on_conflict=id")
+            echo "Scrittura keepalive: HTTP $CODE (se 404: esegui keepalive.sql su Supabase)"
+            exit 0
           fi
+          echo "Supabase non risponde come previsto"
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+            R=$(curl -s -m 30 -o /tmp/restore.txt -w "%{http_code}" -X POST \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              "https://api.supabase.com/v1/projects/$REF/restore")
+            echo "Tentativo di riattivazione: HTTP $R"; head -c 300 /tmp/restore.txt; echo
+          else
+            echo "Segreto SUPABASE_ACCESS_TOKEN assente: nessun tentativo di riattivazione automatica"
+          fi
+          exit 1

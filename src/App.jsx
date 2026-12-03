@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { Capacitor } from '@capacitor/core';
 import { widgetDisponibile, inviaAlWidget, preparaDatiWidget } from './widget';
 import { ImpostazioniAggiornamenti, inApk } from './aggiornamenti';
+import SezioneStatistiche from './statistiche';
 
 // Versione: A.GGG.HHMM + #NN (numero build GitHub Actions, se presente)
 const APP_VERSION = (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev')
@@ -1512,6 +1513,7 @@ export default function App() {
               <ChartLinea title="Andamento consumi (kWh/100km)" data={graficiConsumi} initialVisible={10} labelW={34} color={theme.accent} theme={theme} formatTick={v => fmtD(v)} formatValue={v => fmtN(v, 2) + ' kWh/100km'} />
             </div>
             <RiepilogoPeriodo ricariche={ricariche} theme={theme} />
+            <SezioneStatistiche progetto="evfuel" theme={theme} ChartLinea={ChartLinea} />
           </div>
         )}
 

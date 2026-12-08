@@ -1674,6 +1674,10 @@ export default function App() {
               </div>
             )}
 
+            <div style={{ background: theme.bg2, border: `1px solid ${theme.border}`, borderRadius: 16, padding: 14, fontSize: '0.85rem', color: theme.text2 }}>
+              ✉️ Info e suggerimenti: <a href="mailto:infoesuggerimenti@gmail.com" style={{ color: theme.accent, fontWeight: 700 }}>infoesuggerimenti@gmail.com</a>
+            </div>
+
             <div style={{ background: theme.bg2, border: '1px solid rgba(239,68,68,0.2)', borderRadius: 16, overflow: 'hidden' }}>
               <div onClick={() => toggleSec('danger')} style={{ padding: 14, fontWeight: 700, cursor: 'pointer', color: '#ef4444', display: 'flex', justifyContent: 'space-between' }}>
                 <span>⚠️ Zona Pericolo</span><span>{openSec.danger ? '▲' : '▼'}</span>

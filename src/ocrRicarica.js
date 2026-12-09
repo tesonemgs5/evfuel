@@ -312,6 +312,93 @@ export function trovaCampiNelleParole(parole, campi) {
   return out;
 }
 
+// ── Statistiche globali: riquadro del grafico e «Energia totale», dalle posizioni delle parole ──
+// Valori in kWh con il loro riquadro: «28.73kWh» in una parola sola, oppure «246.08» + «kWh» in due.
+function valoriKwh(P) {
+  const out = [];
+  const txt = (w) => String((w && w.text) || "").trim();
+  const reKwh = new RegExp(KWH, "i");
+  for (let i = 0; i < P.length; i++) {
+    const t = txt(P[i]);
+    const m = /(\d[\d.,]*)\s*k\s*w\s*[hn]/i.exec(t);
+    if (m) { const v = leggiNumero(m[1]); if (v >= 0) out.push({ valore: v, bbox: P[i].bbox, intero: !/[.,]/.test(m[1]) }); continue; }
+    const solo = /^\D{0,2}(\d[\d.,]*)$/.exec(t);
+    const prossima = P[i + 1];
+    if (solo && prossima && new RegExp("^" + KWH, "i").test(txt(prossima)) && reKwh.test(txt(prossima))) {
+      const a = P[i].bbox, b = prossima.bbox;
+      const stessaRiga = Math.abs((a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2) <= Math.max(a.y1 - a.y0, 1);
+      const v = leggiNumero(solo[1]);
+      if (stessaRiga && v >= 0) out.push({ valore: v, bbox: { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }, intero: !/[.,]/.test(solo[1]) });
+    }
+  }
+  return out;
+}
+
+// Il riquadro che il grafico mostra toccando un giorno: «15 Nov» con sotto «28.73kWh», nello stesso quadratino.
+// Le date del periodo («11 nov 2026») hanno l'anno; le etichette dell'asse («20 Nov», «20kWh») non hanno un valore subito sotto.
+export function trovaTooltip(parole, anno = new Date().getFullYear(), oggi = new Date()) {
+  const P = (Array.isArray(parole) ? parole : []).filter((w) => w && w.bbox);
+  const txt = (k) => String((P[k] && P[k].text) || "").trim();
+  const soloAnno = (k) => /^(19|20)\d\d/.test(txt(k));
+  const date = [];
+  for (let i = 0; i < P.length; i++) {
+    const t = txt(i);
+    const unica = new RegExp("^(\\d{1,2})\\s*" + MESI_RE + "\\w*\\.?$", "i").exec(t);
+    if (unica && !soloAnno(i + 1)) { date.push({ giorno: Number(unica[1]), mese: MESI[unica[2].toLowerCase()], bbox: P[i].bbox }); continue; }
+    const mese = new RegExp("^" + MESI_RE + "\\w*\\.?$", "i").exec(txt(i + 1));
+    if (/^\d{1,2}$/.test(t) && mese && !soloAnno(i + 2)) {
+      const a = P[i].bbox, b = P[i + 1].bbox;
+      date.push({ giorno: Number(t), mese: MESI[mese[1].toLowerCase()], bbox: { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) } });
+    }
+  }
+  const valori = valoriKwh(P);
+  let meglio = null;
+  for (const d of date) {
+    const h = Math.max(d.bbox.y1 - d.bbox.y0, 1), larg = Math.max(d.bbox.x1 - d.bbox.x0, 1);
+    const cx = (d.bbox.x0 + d.bbox.x1) / 2;
+    for (const v of valori) {
+      const sotto = v.bbox.y0 - d.bbox.y1;                       // distanza verticale: il valore sta subito sotto la data
+      const vx = (v.bbox.x0 + v.bbox.x1) / 2;
+      if (sotto < -h * 0.5 || sotto > h * 2) continue;
+      if (Math.abs(vx - cx) > Math.max(larg, v.bbox.x1 - v.bbox.x0) * 1.2) continue;
+      const dist = Math.abs(sotto) + Math.abs(vx - cx);
+      if (!meglio || dist < meglio.dist) meglio = { d, v, dist };
+    }
+  }
+  if (!meglio) return null;
+  const { d, v } = meglio;
+  if (!(v.valore >= 0.1 && v.valore <= 300)) return null;
+  let a = Number(anno);
+  let iso = dataIso(d.giorno, d.mese, a);
+  if (iso && new Date(iso + "T00:00:00Z") > new Date(oggi.getTime() + 86400000)) iso = dataIso(d.giorno, d.mese, a - 1);
+  const pad2 = 2;
+  const bbox = { x0: Math.min(d.bbox.x0, v.bbox.x0) - pad2, y0: Math.min(d.bbox.y0, v.bbox.y0) - pad2, x1: Math.max(d.bbox.x1, v.bbox.x1) + pad2, y1: Math.max(d.bbox.y1, v.bbox.y1) + pad2 };
+  return { kwh: v.valore, data: iso, giorno: d.giorno, mese: d.mese, bbox };
+}
+
+// «Energia totale» del periodo: il valore in kWh sta subito sopra la scritta (non le etichette dell'asse del grafico).
+export function trovaEnergiaTotale(parole) {
+  const P = (Array.isArray(parole) ? parole : []).filter((w) => w && w.bbox);
+  const txt = (k) => String((P[k] && P[k].text) || "").trim();
+  let et = null;
+  for (let i = 0; i < P.length && !et; i++) {
+    if (/^energia\s*totale/i.test(txt(i))) et = P[i].bbox;
+    else if (/^energia$/i.test(txt(i)) && /^tota/i.test(txt(i + 1))) et = { x0: P[i].bbox.x0, y0: Math.min(P[i].bbox.y0, P[i + 1].bbox.y0), x1: P[i + 1].bbox.x1, y1: Math.max(P[i].bbox.y1, P[i + 1].bbox.y1) };
+  }
+  if (!et) return null;
+  const h = Math.max(et.y1 - et.y0, 1), cx = (et.x0 + et.x1) / 2;
+  let meglio = null;
+  for (const v of valoriKwh(P)) {
+    const sopra = et.y0 - v.bbox.y1;
+    if (sopra < -h * 0.5 || sopra > h * 3) continue;
+    if (Math.abs((v.bbox.x0 + v.bbox.x1) / 2 - cx) > (et.x1 - et.x0)) continue;
+    if (!(v.valore >= 0.1 && v.valore <= 300)) continue;
+    const dist = Math.abs(sopra);
+    if (!meglio || dist < meglio.dist) meglio = { v, dist };
+  }
+  return meglio ? { kwh: meglio.v.valore, bbox: meglio.v.bbox } : null;
+}
+
 // Quali dei campi letti mancano in una ricarica già salvata (formato dell'app: kmParziali, pctPrima, kwhEff...).
 // Un campo manca se nella ricarica è vuoto (null, "", 0, non numero).
 const CAMPO_IN_RICARICA = { data: "data", luogo: "luogo", km: "km", km_parziali: "kmParziali", pct_prima: "pctPrima", pct_dopo: "pctDopo", kwh_eff: "kwhEff", prezzo_kwh: "prezzoKwh" };

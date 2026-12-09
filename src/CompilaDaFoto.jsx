@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { leggiConMotore } from "./ocrMotori.js";
-import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, trovaCampiNelleParole, campiMancanti, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
+import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, trovaCampiNelleParole, trovaTooltip, trovaEnergiaTotale, campiMancanti, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
 import { traccia, testoDiario, leggiDiario } from "./diario.js";
 
 async function copia(testo) {
@@ -45,7 +45,7 @@ function FotoConQuadratini({ anteprima, T, numero }) {
       </div>
       <div style={{ fontSize: "0.7rem", color: T.text2, marginTop: 4 }}>
         {marcatori.length
-          ? marcatori.map((m, i) => <div key={m.campo}><b style={{ color: "#22c55e" }}>{i + 1}</b> = {etichettaCampo(m.campo)}: <span style={{ fontFamily: "monospace" }}>{String(campi[m.campo])}</span></div>)
+          ? marcatori.map((m, i) => <div key={m.campo}><b style={{ color: "#22c55e" }}>{i + 1}</b> = {(m.campi || [m.campo]).filter((c) => campi[c] != null).map((c, k) => <span key={c}>{k > 0 ? " · " : ""}{etichettaCampo(c)}: <span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span></span>)}</div>)
           : "Nessun campo da segnare su questa foto."}
       </div>
     </div>
@@ -118,11 +118,30 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
           setStato((st) => ({ ...st, [motore]: "errore" }));
         }
       }
-      const trovati = tipo ? daSchermata : generici;
+      let trovati = tipo ? daSchermata : generici;
+      // Statistiche: il riquadro del grafico (giorno + kWh) vale più del testo; senza riquadro conta l'«Energia totale» sopra la sua scritta
+      let marcatori = [], misura = { w: 0, h: 0 };
+      if (tipo === "energia") {
+        const aRif = trovati.data ? Number(String(trovati.data).slice(0, 4)) : anno;
+        for (const l of listeParole) {
+          const tt = trovaTooltip(l.parole, aRif);
+          if (tt) {
+            trovati = { ...trovati, kwh_eff: tt.kwh, ...(tt.data ? { data: tt.data } : {}) };
+            marcatori = [{ campo: "tooltip", campi: tt.data ? ["data", "kwh_eff"] : ["kwh_eff"], bbox: tt.bbox }];
+            misura = { w: l.w, h: l.h };
+            break;
+          }
+        }
+        if (!marcatori.length) {
+          for (const l of listeParole) {
+            const et = trovaEnergiaTotale(l.parole);
+            if (et) { if (!trovati.data) trovati = { ...trovati, kwh_eff: et.kwh }; break; }
+          }
+        }
+      }
       accRef.current = { ...accRef.current, ...trovati };
       // quadratini numerati: si usa la lettura delle parole che ritrova più campi
-      let marcatori = [], misura = { w: 0, h: 0 };
-      for (const l of listeParole) { const m = trovaCampiNelleParole(l.parole, trovati); if (m.length > marcatori.length) { marcatori = m; misura = { w: l.w, h: l.h }; } }
+      if (!marcatori.length) for (const l of listeParole) { const m = trovaCampiNelleParole(l.parole, trovati); if (m.length > marcatori.length) { marcatori = m; misura = { w: l.w, h: l.h }; } }
       try {
         const url = URL.createObjectURL(file);
         const { w, h } = await dimensioniImmagine(url);
@@ -186,6 +205,15 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   }
 
   // Applica un solo dato: il popup resta aperto per gli altri (se va in una ricarica nuova).
+  // ✕: toglie un dato letto male (non verrà applicato)
+  function togli(c) {
+    const resto = { ...accRef.current };
+    delete resto[c];
+    accRef.current = resto;
+    mostra(resto);
+    setApplicati((v) => { const n = { ...v }; delete n[c]; return n; });
+  }
+
   function applicaUno(c) {
     if (!campi || campi[c] == null) return;
     chiediDove({ [c]: campi[c] }, false);
@@ -207,7 +235,8 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     if (!aperto) return undefined;
     const onPaste = (e) => {
       const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
-      const imgs = items.filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean);
+      let imgs = items.filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean);
+      if (!imgs.length) imgs = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((f) => f.type.startsWith("image/")); // file copiato da Esplora risorse
       if (!imgs.length) return;
       e.preventDefault();
       if (leggiRef.current) leggiRef.current(imgs);
@@ -250,7 +279,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
               style={{ marginTop: 8, padding: "16px 10px", textAlign: "center", borderRadius: 12, border: `2px dashed ${trascino ? T.accent : T.border}`, background: trascino ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.03)", color: T.text2, fontSize: "0.78rem", fontWeight: 600 }}>
               {fase === "lettura" ? "Lettura in corso…" : "Trascina qui la foto oppure incollala (Ctrl+V)"}
             </div>
-            <div style={{ marginTop: 6, fontSize: "0.68rem", color: T.text2 }}>Scegli le foto (anche insieme): cruscotto, oppure le 3 schermate dell'app: km totali, batteria, statistiche. Puoi anche condividerle con EVFuel da Galleria: si apre qui già letto.</div>
+            <div style={{ marginTop: 6, fontSize: "0.68rem", color: T.text2 }}>Scegli, trascina o incolla le foto (anche insieme): cruscotto, oppure le 3 schermate dell'app: km totali, batteria, statistiche. Puoi anche condividerle con EVFuel da Galleria: si apre qui già letto.</div>
 
             {lette.length > 0 && (
               <div style={{ marginTop: 8, fontSize: "0.72rem", color: T.text2 }}>
@@ -281,15 +310,15 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                 {Object.keys(campi).length === 0 ? (
                   <div style={{ fontSize: "0.75rem", color: "#f59e0b" }}>Non ho trovato campi. Prova con una foto più nitida, oppure usa il JSON da un'AI.</div>
                 ) : (
-                  <div style={{ fontSize: "0.78rem", color: T.text, display: "grid", gridTemplateColumns: "auto 1fr auto", gap: "4px 10px", alignItems: "center" }}>
+                  <div style={{ fontSize: "0.78rem", color: T.text, display: "grid", gridTemplateColumns: "auto 1fr auto auto", gap: "4px 10px", alignItems: "center" }}>
                     {CAMPI_RICARICA.filter((c) => campi[c] != null).map((c) => (
-                      <div key={c} style={{ display: "contents" }}><span style={{ color: T.text2 }}>{etichettaCampo(c)}</span><span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span><button style={{ ...bottone, padding: "3px 8px", fontSize: "0.68rem" }} onClick={() => applicaUno(c)}>{applicati[c] ? "✓ Applicato" : "Applica"}</button></div>
+                      <div key={c} style={{ display: "contents" }}><span style={{ color: T.text2 }}>{etichettaCampo(c)}</span><span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span><button style={{ ...bottone, padding: "3px 8px", fontSize: "0.68rem" }} onClick={() => applicaUno(c)}>{applicati[c] ? "✓ Applicato" : "Applica"}</button><button title="Togli questo dato" aria-label={`Togli ${etichettaCampo(c)}`} style={{ ...bottone, padding: "3px 8px", fontSize: "0.68rem" }} onClick={() => togli(c)}>✕</button></div>
                     ))}
                   </div>
                 )}
                 {avvisi.map((a, i) => <div key={i} style={{ fontSize: "0.7rem", color: "#f59e0b", marginTop: 4 }}>⚠️ {a}</div>)}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-                  <button style={primario} disabled={Object.keys(campi).length === 0} onClick={applica}>✅ Applica al modulo</button>
+                  <button style={primario} disabled={Object.keys(campi).length === 0} onClick={applica}>✅ Applica tutti</button>
                   <button style={bottone} onClick={() => copiaCosa("JSON", JSON.stringify(campi, null, 2))}>📋 Copia JSON</button>
                   {testoLetto && <button style={bottone} onClick={() => copiaCosa("testo letto", testoLetto)}>📋 Copia testo letto</button>}
                 </div>

@@ -155,3 +155,41 @@ test("campiMancanti: solo i campi vuoti della ricarica già salvata", async () =
   assert.deepEqual(campiMancanti(r, { km: 10978, kwh_eff: 28.73, data: "2026-11-15", pct_prima: 35 }), { kwh_eff: 28.73 });
   assert.deepEqual(campiMancanti(r, { km: 10978 }), {});
 });
+
+// ── Statistiche globali: parole con riquadri, come nello screenshot reale (568×1002) ──
+const W = (text, x0, y0, x1, y1) => ({ text, bbox: { x0, y0, x1, y1 } });
+const paroleStatistiche = (conTooltip) => [
+  W("Statistiche", 200, 25, 300, 45), W("globali", 305, 25, 370, 45),
+  W("11", 122, 140, 137, 160), W("nov", 140, 140, 175, 160), W("2026", 180, 140, 230, 160),
+  W("9", 377, 142, 390, 160), W("dic", 393, 142, 425, 160), W("2026", 428, 142, 473, 160),
+  W("60kWh", 68, 367, 117, 381), W("40kWh", 68, 421, 117, 435), W("20kWh", 66, 475, 118, 490), W("0kWh", 75, 531, 117, 545),
+  W("11", 117, 563, 132, 578), W("Nov", 134, 563, 165, 578), W("20", 235, 563, 252, 578), W("Nov", 254, 563, 285, 578),
+  W("30", 366, 563, 383, 578), W("Nov", 385, 563, 416, 578), W("9", 493, 563, 503, 578), W("Dic", 505, 563, 528, 578),
+  ...(conTooltip ? [W("15", 210, 438, 232, 453), W("Nov", 234, 438, 262, 453), W("028.73kWh", 229, 466, 301, 481)] : []),
+  W("246.08", 233, 672, 312, 693), W("kWh", 313, 672, 362, 693), W("Energia", 237, 702, 300, 718), W("totale", 302, 702, 360, 718),
+];
+
+test("statistiche: il riquadro del grafico (giorno + kWh) è un solo quadratino, senza assi né date del periodo", async () => {
+  const { trovaTooltip } = await import("../src/ocrRicarica.js");
+  const t = trovaTooltip(paroleStatistiche(true), 2026, new Date("2026-12-09T12:00:00Z"));
+  assert.equal(t.kwh, 28.73);
+  assert.equal(t.data, "2026-11-15");
+  assert.ok(t.bbox.x0 <= 210 && t.bbox.x1 >= 301 && t.bbox.y0 <= 438 && t.bbox.y1 >= 481);
+  assert.ok(t.bbox.y1 < 500 && t.bbox.x0 > 150); // non include l'asse (20kWh) né la scritta Energia totale
+});
+
+test("statistiche: senza riquadro nel grafico non c'è tooltip, e l'Energia totale è quella sopra la scritta (non 20kWh)", async () => {
+  const { trovaTooltip, trovaEnergiaTotale } = await import("../src/ocrRicarica.js");
+  const p = paroleStatistiche(false);
+  assert.equal(trovaTooltip(p, 2026, new Date("2026-12-09T12:00:00Z")), null);
+  const e = trovaEnergiaTotale(p);
+  assert.equal(e.kwh, 246.08);
+});
+
+test("statistiche: giorno di dicembre letto a gennaio finisce nell'anno prima", async () => {
+  const { trovaTooltip } = await import("../src/ocrRicarica.js");
+  const p = [W("28", 210, 438, 230, 453), W("Dic", 234, 438, 262, 453), W("12.5kWh", 229, 466, 301, 481)];
+  const t = trovaTooltip(p, 2027, new Date("2027-01-05T12:00:00Z"));
+  assert.equal(t.data, "2026-12-28");
+  assert.equal(t.kwh, 12.5);
+});

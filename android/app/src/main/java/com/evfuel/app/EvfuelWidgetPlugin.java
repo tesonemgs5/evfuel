@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.util.Base64;
 
 import com.getcapacitor.Bridge;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -15,16 +16,18 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 
 /** Ponte fra l'app (JavaScript) e Android: dati del widget e foto condivise da altre app. */
 @CapacitorPlugin(name = "EvfuelWidget")
 public class EvfuelWidgetPlugin extends Plugin {
 
-    private static final String FILE_FOTO = "foto_condivisa.bin";
     private static final String PREFS_FOTO = "foto_condivisa";
+    private static final int MAX_FOTO = 6;
     private static final int MAX_BYTE = 25 * 1024 * 1024;
 
     @PluginMethod
@@ -41,60 +44,81 @@ public class EvfuelWidgetPlugin extends Plugin {
         call.resolve();
     }
 
-    /** Restituisce la foto condivisa in attesa (base64 + tipo) e la elimina, oppure presente=false. */
+    /** Restituisce le foto condivise in attesa (base64 + tipo) e le elimina. */
     @PluginMethod
     public void fotoCondivisa(PluginCall call) {
-        JSObject ret = new JSObject();
-        ret.put("presente", false);
+        JSArray foto = new JSArray();
+        Context ctx = getContext();
         try {
-            Context ctx = getContext();
-            File f = new File(ctx.getCacheDir(), FILE_FOTO);
-            if (f.exists()) {
+            for (int i = 0; i < MAX_FOTO; i++) {
+                File f = new File(ctx.getCacheDir(), "foto_condivisa_" + i + ".bin");
+                if (!f.exists()) continue;
                 ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                try (InputStream in = new java.io.FileInputStream(f)) {
+                try (InputStream in = new FileInputStream(f)) {
                     byte[] buf = new byte[8192];
                     int n;
                     while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
                 }
-                String mime = ctx.getSharedPreferences(PREFS_FOTO, Context.MODE_PRIVATE).getString("mime", "image/jpeg");
-                ret.put("base64", Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
-                ret.put("mime", mime);
-                ret.put("presente", true);
+                JSObject o = new JSObject();
+                o.put("base64", Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
+                o.put("mime", ctx.getSharedPreferences(PREFS_FOTO, Context.MODE_PRIVATE).getString("mime_" + i, "image/jpeg"));
+                foto.put(o);
                 f.delete();
             }
         } catch (Exception e) {
-            ret.put("presente", false);
+            // si restituisce quanto letto finora
         }
+        JSObject ret = new JSObject();
+        ret.put("foto", foto);
         call.resolve(ret);
     }
 
-    /** Copia l'immagine ricevuta con ACTION_SEND nella cache dell'app. Vero se c'era una foto. */
+    /** Copia le immagini ricevute con ACTION_SEND / SEND_MULTIPLE nella cache dell'app. Vero se ne ha salvata almeno una. */
+    @SuppressWarnings("deprecation")
     static boolean salvaFotoCondivisa(Context ctx, Intent intent) {
-        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return false;
-        String tipo = intent.getType();
-        if (tipo == null || !tipo.startsWith("image/")) return false;
-        Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-        if (uri == null) return false;
-        try (InputStream in = ctx.getContentResolver().openInputStream(uri);
-             OutputStream out = new FileOutputStream(new File(ctx.getCacheDir(), FILE_FOTO))) {
-            if (in == null) return false;
-            byte[] buf = new byte[8192];
-            int n, tot = 0;
-            while ((n = in.read(buf)) > 0) {
-                tot += n;
-                if (tot > MAX_BYTE) return false;
-                out.write(buf, 0, n);
-            }
-        } catch (Exception e) {
+        if (intent == null) return false;
+        String azione = intent.getAction();
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (Intent.ACTION_SEND.equals(azione)) {
+            Uri u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) uris.add(u);
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(azione)) {
+            ArrayList<Uri> l = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (l != null) uris.addAll(l);
+        } else {
             return false;
         }
-        ctx.getSharedPreferences(PREFS_FOTO, Context.MODE_PRIVATE).edit().putString("mime", tipo).apply();
+        String tipoIntent = intent.getType();
+        int salvate = 0;
+        for (Uri uri : uris) {
+            if (salvate >= MAX_FOTO) break;
+            String tipo = ctx.getContentResolver().getType(uri);
+            if (tipo == null) tipo = tipoIntent;
+            if (tipo == null || !tipo.startsWith("image/")) continue;
+            try (InputStream in = ctx.getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(new File(ctx.getCacheDir(), "foto_condivisa_" + salvate + ".bin"))) {
+                if (in == null) continue;
+                byte[] buf = new byte[8192];
+                int n, tot = 0;
+                boolean troppo = false;
+                while ((n = in.read(buf)) > 0) {
+                    tot += n;
+                    if (tot > MAX_BYTE) { troppo = true; break; }
+                    out.write(buf, 0, n);
+                }
+                if (troppo) continue;
+            } catch (Exception e) {
+                continue;
+            }
+            ctx.getSharedPreferences(PREFS_FOTO, Context.MODE_PRIVATE).edit().putString("mime_" + salvate, tipo).apply();
+            salvate++;
+        }
         // la stessa intent non deve essere rielaborata alla ripresa dell'app
         intent.setAction(Intent.ACTION_MAIN);
-        return true;
+        return salvate > 0;
     }
 
-    /** Dice alla pagina che e' arrivata una foto. */
+    /** Dice alla pagina che sono arrivate delle foto. */
     static void avvisaPagina(Bridge bridge) {
         if (bridge == null) return;
         PluginHandle h = bridge.getPlugin("EvfuelWidget");

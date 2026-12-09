@@ -127,6 +127,62 @@ export function estraiRicarica(testo) {
   return { campi, trovati: Object.keys(campi) };
 }
 
+// ── Le 3 schermate dell'app dell'auto (sempre uguali) ─────────────────────────
+//  1) dettagli del veicolo  -> «Chilometraggio totale»      => km
+//  2) scheda del veicolo    -> «Batteria» in %              => pct_prima
+//  3) Statistiche globali   -> «Energia totale» in kWh      => kwh_eff
+//                              + data del giorno nel tooltip del grafico (es. «4 Dic»)  => data
+// Tutto il resto resta predefinito (luogo, prezzo, % dopo) o automatico (km parziali, differenza, costo, kWh/100km).
+const KWH = "k\\s*w\\s*[hn]";
+const MESI_RE = "(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)";
+
+// Ritorna { tipo, campi } se il testo è una delle 3 schermate, altrimenti null. `anno` = anno da usare se la schermata non lo dice.
+export function estraiSchermata(testo, anno = new Date().getFullYear()) {
+  const t = String(testo || "").replace(/\r/g, "");
+  if (/statistiche\s*globali|energia\s*totale/i.test(t)) {
+    const campi = {};
+    const prima = new RegExp(`(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*${KWH}[\\s\\S]{0,14}?energia\\s*totale`, "i").exec(t);
+    const dopo = new RegExp(`energia\\s*totale[\\s\\S]{0,14}?(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*${KWH}`, "i").exec(t);
+    // tooltip del grafico: «4 Dic» seguito dal valore in kWh (le date «2 dic 2026» del periodo hanno l'anno e non contano)
+    const tip = new RegExp(`(\\d{1,2})\\s*${MESI_RE}\\w*\\.?(?!\\s*\\d{4})[^\\d]{0,8}(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*${KWH}`, "i").exec(t);
+    const letto = (prima && prima[1]) || (dopo && dopo[1]) || (tip && tip[3]);
+    const kwh = letto ? leggiNumero(letto) : NaN;
+    if (kwh >= 0.1 && kwh <= 300) campi.kwh_eff = kwh;
+    if (tip) {
+      const giorno = Number(tip[1]), mese = MESI[tip[2].toLowerCase()];
+      const anni = [...t.matchAll(/\b(20\d\d)\b/g)].map((m) => Number(m[1]));
+      const inizio = new RegExp(`(\\d{1,2})\\s*${MESI_RE}\\w*\\.?\\s*(20\\d\\d)`, "i").exec(t);
+      let a = anni[0] || anno;
+      if (inizio && anni.length > 1 && anni[1] > anni[0] && mese < MESI[inizio[2].toLowerCase()]) a = anni[1];
+      const iso = dataIso(giorno, mese, a);
+      if (iso) campi.data = iso;
+    }
+    return { tipo: "energia", campi };
+  }
+  if (/chilometr|ometra|metra[gq]/i.test(t)) {
+    const campi = {};
+    const m = /(?:metra\w*|chilometr\w*)\s*(?:tota\w*)?[^\d\n]{0,12}(\d{1,3}(?:[. ]\d{3})+|\d{4,7})\s*km/i.exec(t) || /(\d{1,3}(?:[. ]\d{3})+|\d{4,7})\s*km\b/i.exec(t);
+    const km = m ? leggiNumero(m[1]) : NaN;
+    if (km >= 1000 && km <= 2000000) campi.km = km;
+    return { tipo: "km", campi };
+  }
+  if (/batteria|autonomia|gestione\s*del\s*veicolo/i.test(t)) {
+    const campi = {};
+    const m = /batter\w*[^\d]{0,12}(\d{1,3})\s*[%‰]/i.exec(t) || /(\d{1,3})\s*[%‰]/.exec(t);
+    const v = m ? Number(m[1]) : NaN;
+    if (v >= 0 && v <= 100) campi.pct_prima = v;
+    return { tipo: "batteria", campi };
+  }
+  return null;
+}
+
+// Da un testo letto dall'OCR: se è una delle 3 schermate usa SOLO le sue regole, altrimenti la lettura generica.
+export function estraiDaTesto(testo, anno) {
+  const sch = estraiSchermata(testo, anno);
+  if (sch) return { campi: sch.campi, schermata: sch.tipo };
+  return { campi: estraiRicarica(testo).campi, schermata: null };
+}
+
 // ── Da un oggetto qualsiasi (OCR o JSON incollato) ai campi validati ──────────
 const ALIAS = {
   data: ["data", "date", "giorno"],
@@ -193,5 +249,6 @@ export function costruisciPromptRicarica({ luogo = "", prezzo = null } = {}) {
     `  "prezzo_kwh": 0.45     // €/kWh${prezzo ? ` (di solito ${prezzo})` : ""}`,
     "}",
     "Numeri con il punto decimale, senza unità di misura.",
+    "Se le foto sono schermate dell'app dell'auto: «Chilometraggio totale» = km; «Batteria» in % nella scheda del veicolo = pct_prima; in «Statistiche globali» «Energia totale» (kWh) = kwh_eff e la data del giorno indicato nel grafico = data (anno incluso). Lascia null tutto il resto, anche pct_dopo.",
   ].join("\n");
 }

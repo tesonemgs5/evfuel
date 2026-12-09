@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { leggiNumero, estraiRicarica, normalizzaCampiRicarica, estraiJson, unisciCampi, costruisciPromptRicarica, CAMPI_RICARICA } from "../src/ocrRicarica.js";
+import { estraiSchermata, estraiDaTesto, leggiNumero, estraiRicarica, normalizzaCampiRicarica, estraiJson, unisciCampi, costruisciPromptRicarica, CAMPI_RICARICA } from "../src/ocrRicarica.js";
 
 test("numeri all'italiana: migliaia, virgola, punto", () => {
   assert.equal(leggiNumero("12.345"), 12345);
@@ -84,4 +84,29 @@ test("il prompt per l'AI elenca tutti i campi del modulo", () => {
   for (const c of CAMPI_RICARICA) assert.ok(p.includes(`"${c}"`), "manca " + c);
   assert.match(p, /SOLO con un JSON/);
   assert.match(p, /CASA/);
+});
+
+test("schermata 1: Chilometraggio totale -> km (anche con OCR sporco)", () => {
+  assert.deepEqual(estraiSchermata("MGS5 EV\nMarca MG\nColore SILVER\nChilometraggio totale 11933 km\nSblocca"), { tipo: "km", campi: { km: 11933 } });
+  assert.deepEqual(estraiSchermata("Chaiometraqgio totals 11.921 km").campi, { km: 11921 });
+});
+
+test("schermata 2: Batteria % -> pct_prima", () => {
+  assert.deepEqual(estraiSchermata("Gestione del veicolo\nMGS5 EV\nBatteria Autonomia dell...\n77% 275km"), { tipo: "batteria", campi: { pct_prima: 77 } });
+  assert.deepEqual(estraiSchermata("Gestione del veicolo\nMGS5 EV\n16% 50km").campi, { pct_prima: 16 });
+});
+
+test("schermata 3: Energia totale -> kwh_eff e data del tooltip (le date del periodo non contano)", () => {
+  const txt = "Statistiche globali\nDa 2 dic 2026 FINO A 9 dic 2026\n40kWh\n4 Dic\n36,49kWh\n2 Dic 4 Dic 9 Dic\n36.49 kWh\nEnergia totale";
+  assert.deepEqual(estraiSchermata(txt, 2026), { tipo: "energia", campi: { kwh_eff: 36.49, data: "2026-12-04" } });
+  // senza tooltip: solo i kWh, la data resta quella predefinita
+  assert.deepEqual(estraiSchermata("Statistiche globali\n36.49 kWh\nEnergia totale", 2026).campi, { kwh_eff: 36.49 });
+});
+
+test("estraiDaTesto: schermata nota usa solo le sue regole, altrimenti la lettura generica", () => {
+  assert.equal(estraiDaTesto("Gestione del veicolo\n77% 275km").schermata, "batteria");
+  assert.deepEqual(estraiDaTesto("Gestione del veicolo\n77% 275km").campi, { pct_prima: 77 });
+  const g = estraiDaTesto("ENEL X 12/03/2027 Energia erogata 23,45 kWh");
+  assert.equal(g.schermata, null);
+  assert.equal(g.campi.kwh_eff, 23.45);
 });

@@ -732,7 +732,7 @@ function VerificaConsumo({ ricariche, settings, T }) {
   );
 }
 
-function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToast, theme, fotoCondivisa, onFotoUsata }) {
+function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToast, theme, fotoCondivise, onFotoUsata }) {
   const T = theme || S;
   const ex = editIdx !== null ? ricariche[editIdx] : null;
   const [fData,   setFData]   = useState(ex ? ex.data : today());
@@ -803,7 +803,7 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
       <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.12em', color: T.text2, marginBottom: 12 }}>
         {editIdx !== null ? '✏️ Modifica Ricarica' : 'Nuova Ricarica'}
       </div>
-      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} fotoIniziale={fotoCondivisa} onFotoUsata={onFotoUsata} />}
+      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} fotoIniziali={fotoCondivise} onFotoUsata={onFotoUsata} />}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label style={{ fontSize: '0.62rem', textTransform: 'uppercase', color: T.text2 }}>Data</label>
@@ -911,7 +911,7 @@ export default function App() {
     } catch { return { ...DEFAULT_SETTINGS }; }
   });
   const [editIdx,    setEditIdx]    = useState(null);
-  const [fotoCondivisa, setFotoCondivisa] = useState(null);
+  const [fotoCondivise, setFotoCondivise] = useState(null);
   const [confirmIdx, setConfirmIdx] = useState(null);
   const [mesiAperti, setMesiAperti] = useState({});
   const [showConsumo, setShowConsumo] = useState(false);
@@ -979,7 +979,7 @@ export default function App() {
   useEffect(() => { loadRicariche(); }, []);
 
   // Foto condivisa da altre app verso EVFuel: apre «Nuova ricarica» e la legge nel popup «Compila da foto».
-  useEffect(() => ascoltaFotoCondivisa((f) => { setEditIdx(null); setView('nuovo'); setFotoCondivisa(f); }), []);
+  useEffect(() => ascoltaFotoCondivisa((files) => { setEditIdx(null); setView('nuovo'); setFotoCondivise(files); }), []);
 
   // Widget Android: aggiorna i dati ad ogni cambio delle ricariche e quando l'app torna visibile.
   const [widgetTick, setWidgetTick] = useState(0);
@@ -1526,7 +1526,7 @@ export default function App() {
           </>
         )}
 
-        {view === 'nuovo' && <FormRicarica settings={settings} ricariche={ricariche} editIdx={null} onSave={salvaRicarica} onCancel={() => setView('home')} showToast={showToast} theme={theme} fotoCondivisa={fotoCondivisa} onFotoUsata={() => setFotoCondivisa(null)} />}
+        {view === 'nuovo' && <FormRicarica settings={settings} ricariche={ricariche} editIdx={null} onSave={salvaRicarica} onCancel={() => setView('home')} showToast={showToast} theme={theme} fotoCondivise={fotoCondivise} onFotoUsata={() => setFotoCondivise(null)} />}
 
         {view === 'grafici' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

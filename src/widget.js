@@ -83,20 +83,21 @@ function base64InFile(b64, mime) {
   return new File([arr], 'condivisa.' + ext, { type: mime || 'image/jpeg' });
 }
 
-// Se c'è una foto in attesa (condivisa dall'esterno) la restituisce come File, altrimenti null.
+// Foto in attesa (condivise dall'esterno) come elenco di File; elenco vuoto se non ce ne sono.
 export async function leggiFotoCondivisa() {
-  if (!widgetDisponibile()) return null;
+  if (!widgetDisponibile()) return [];
   try {
     const r = await pluginWidget().fotoCondivisa();
-    return (r && r.presente && r.base64) ? base64InFile(r.base64, r.mime) : null;
-  } catch (e) { return null; }
+    const foto = (r && r.foto) || [];
+    return foto.filter((x) => x && x.base64).map((x) => base64InFile(x.base64, x.mime));
+  } catch (e) { return []; }
 }
 
-// Chiama cb(File) ogni volta che arriva una foto condivisa. Restituisce la funzione per smettere di ascoltare.
+// Chiama cb([File]) ogni volta che arrivano foto condivise. Restituisce la funzione per smettere di ascoltare.
 export function ascoltaFotoCondivisa(cb) {
   if (!widgetDisponibile()) return () => {};
   let h = null, attivo = true;
-  const controlla = async () => { const f = await leggiFotoCondivisa(); if (f && attivo) cb(f); };
+  const controlla = async () => { const f = await leggiFotoCondivisa(); if (f.length && attivo) cb(f); };
   try {
     Promise.resolve(pluginWidget().addListener('fotoCondivisa', controlla)).then((x) => { h = x; }).catch(() => {});
   } catch (e) { /* nessun listener */ }

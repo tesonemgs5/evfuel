@@ -1,6 +1,8 @@
 // widget.js — Ponte verso il widget Android "EVFuel".
 // Funziona solo dentro l'APK (Capacitor Android): altrove non fa nulla.
 
+import { traccia } from './diario.js';
+
 function leggiCapacitor() {
   return (typeof window !== 'undefined') ? window.Capacitor : null;
 }
@@ -97,10 +99,17 @@ export async function leggiFotoCondivisa() {
 export function ascoltaFotoCondivisa(cb) {
   if (!widgetDisponibile()) return () => {};
   let h = null, attivo = true;
-  const controlla = async () => { const f = await leggiFotoCondivisa(); if (f.length && attivo) cb(f); };
+  const controlla = async (origine) => {
+    const f = await leggiFotoCondivisa();
+    if (f.length) traccia('OCR', `Condivisione (${typeof origine === 'string' ? origine : 'evento'}): ${f.length} foto ricevute`);
+    if (f.length && attivo) cb(f);
+  };
+  // l'app torna in primo piano dopo una condivisione: ricontrolla
+  const alRitorno = () => { if (document.visibilityState === 'visible') controlla('ritorno'); };
+  try { document.addEventListener('visibilitychange', alRitorno); } catch (e) { /* ok */ }
   try {
     Promise.resolve(pluginWidget().addListener('fotoCondivisa', controlla)).then((x) => { h = x; }).catch(() => {});
   } catch (e) { /* nessun listener */ }
-  controlla();
-  return () => { attivo = false; try { if (h && h.remove) h.remove(); } catch (e) { /* ok */ } };
+  controlla('avvio');
+  return () => { attivo = false; try { document.removeEventListener('visibilitychange', alRitorno); } catch (e) { /* ok */ } try { if (h && h.remove) h.remove(); } catch (e) { /* ok */ } };
 }

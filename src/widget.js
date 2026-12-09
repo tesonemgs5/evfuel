@@ -77,12 +77,12 @@ function pluginWidget() {
   return _plugin;
 }
 
-function base64InFile(b64, mime) {
+function base64InFile(b64, mime, nome) {
   const bin = atob(b64);
   const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   const ext = (mime || '').includes('png') ? 'png' : (mime || '').includes('webp') ? 'webp' : 'jpg';
-  return new File([arr], 'condivisa.' + ext, { type: mime || 'image/jpeg' });
+  return new File([arr], (nome || 'condivisa') + '.' + ext, { type: mime || 'image/jpeg' });
 }
 
 // Foto in attesa (condivise dall'esterno) come elenco di File; elenco vuoto se non ce ne sono.
@@ -112,4 +112,18 @@ export function ascoltaFotoCondivisa(cb) {
   } catch (e) { /* nessun listener */ }
   controlla('avvio');
   return () => { attivo = false; try { document.removeEventListener('visibilitychange', alRitorno); } catch (e) { /* ok */ } try { if (h && h.remove) h.remove(); } catch (e) { /* ok */ } };
+}
+
+// Foto dagli appunti di Android (anche piu' immagini): elenco di File. Lancia un errore se la lettura nativa non funziona.
+export async function leggiFotoAppunti() {
+  if (!widgetDisponibile()) throw new Error('non nativo');
+  const r = await pluginWidget().leggiAppunti();
+  return ((r && r.foto) || []).filter((x) => x && x.base64).map((x, i) => base64InFile(x.base64, x.mime, 'appunti' + (i + 1)));
+}
+
+// Galleria del telefono con selezione multipla: elenco di File (vuoto se annulli). Lancia un errore se non funziona.
+export async function scegliFotoGalleria() {
+  if (!widgetDisponibile()) throw new Error('non nativo');
+  const r = await pluginWidget().scegliFoto();
+  return ((r && r.foto) || []).filter((x) => x && x.base64).map((x, i) => base64InFile(x.base64, x.mime, 'galleria' + (i + 1)));
 }

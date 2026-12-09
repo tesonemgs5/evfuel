@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { leggiConMotore } from "./ocrMotori.js";
 import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, trovaCampiNelleParole, trovaTooltip, trovaEnergiaTotale, campiMancanti, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
 import { traccia, testoDiario, leggiDiario } from "./diario.js";
+import { widgetDisponibile, leggiFotoAppunti, scegliFotoGalleria } from "./widget.js";
 
 async function copia(testo) {
   try { await navigator.clipboard.writeText(testo); return true; } catch { /* ripiega */ }
@@ -67,6 +68,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const [avvisi, setAvvisi] = useState([]);
   const [incollato, setIncollato] = useState("");
   const [scelta, setScelta] = useState(null);     // { campi, tutti, passo: "chiedi" | "elenco" } mentre si decide dove mettere i dati
+  const [elenco, setElenco] = useState(false); // elenco delle ricariche già inserite aperto
   const [versoNuova, setVersoNuova] = useState(false); // scelto «nuova ricarica»: i dati singoli successivi vanno lì senza richiedere
   const [applicati, setApplicati] = useState({}); // campi già applicati uno per uno
   const [anteprime, setAnteprime] = useState([]); // una per foto: { url, w, h, marcatori, campi }
@@ -87,7 +89,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setCampi(validi); setAvvisi(av); setFase("pronto");
   }
 
-  function azzera() { setEsito(""); anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); setScelta(null); setVersoNuova(false); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
+  function azzera() { setEsito(""); anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); setScelta(null); setElenco(false); setVersoNuova(false); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
 
   async function leggiFoto(elenco) {
     const files = (Array.isArray(elenco) ? elenco : [elenco]).filter(Boolean);
@@ -180,19 +182,22 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   // Dove mettere i dati: in una ricarica nuova (il modulo qui sotto) o in una già inserita a cui manca qualcosa.
   const haRicariche = Array.isArray(ricariche) && ricariche.length > 0 && !!onAggiungiARicarica;
 
+  // Chiude la finestra quando tutti i dati mostrati sono stati applicati.
+  function chiudiSeFinito(applicatiOra) {
+    const tutti = Object.keys(campi || {}).every((k) => applicatiOra[k]);
+    if (tutti) setTimeout(() => { azzera(); setAperto(false); }, 1300);
+  }
+
   function inNuova(cs, tutti) {
     traccia("OCR", `Applicati alla nuova ricarica: ${nomiCampi(cs)}`);
     onApplica(cs);
     setScelta(null);
+    setVersoNuova(true);
     setEsito(`✅ Applicato al modulo: ${Object.keys(cs).map(etichettaCampo).join(", ")}`);
-    if (tutti) {
-      dire("📷 Campi compilati: controlla e salva", "#22c55e");
-      setTimeout(() => { azzera(); setAperto(false); }, 1300);
-    } else {
-      setVersoNuova(true);
-      setApplicati((v) => ({ ...v, ...Object.fromEntries(Object.keys(cs).map((c) => [c, true])) }));
-      dire(`📷 ${Object.keys(cs).map(etichettaCampo).join(", ")} applicato`, "#22c55e");
-    }
+    const ora = { ...applicati, ...Object.fromEntries(Object.keys(cs).map((c) => [c, true])) };
+    setApplicati(ora);
+    dire(tutti ? "📷 Campi compilati: controlla e salva" : `📷 ${Object.keys(cs).map(etichettaCampo).join(", ")} applicato`, "#22c55e");
+    chiudiSeFinito(tutti ? Object.fromEntries(Object.keys(campi || {}).map((k) => [k, true])) : ora);
   }
 
   function inEsistente(idx, cs) {
@@ -203,13 +208,21 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setTimeout(() => setAperto(false), 1300);
   }
 
-  function chiediDove(cs, tutti) {
-    if (!cs || !Object.keys(cs).length) return;
-    if (!haRicariche || (!tutti && versoNuova)) { inNuova(cs, tutti); return; }
-    setScelta({ campi: cs, tutti, passo: "chiedi" });
+  // Il pannello «Dove metto i dati?» sta in alto e resta visibile con la scelta evidenziata.
+  function scegliNuova() {
+    setElenco(false);
+    if (scelta) inNuova(scelta.campi, scelta.tutti);
+    else setVersoNuova(true);
   }
 
-  // Applica un solo dato: il popup resta aperto per gli altri (se va in una ricarica nuova).
+  function chiediDove(cs, tutti) {
+    if (!cs || !Object.keys(cs).length) return;
+    if (!haRicariche || versoNuova) { inNuova(cs, tutti); return; }
+    setScelta({ campi: cs, tutti });
+    setElenco(false);
+    dire("👆 Scegli in alto dove mettere i dati", "#f59e0b");
+  }
+
   // ✕: toglie un dato letto male (non verrà applicato)
   function togli(c) {
     const resto = { ...accRef.current };
@@ -252,6 +265,18 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
 
   // Pulsante «Incolla»: legge l'immagine dagli appunti (Android/Chrome chiede il permesso la prima volta)
   async function incollaDaAppunti() {
+    // Android (app): legge direttamente gli appunti del telefono, anche più immagini
+    if (widgetDisponibile()) {
+      try {
+        const files = await leggiFotoAppunti();
+        if (!files.length) { dire("⚠️ Negli appunti non c'è un'immagine", "#f59e0b"); return; }
+        traccia("OCR", `Incolla dagli appunti (nativo): ${files.length} foto`);
+        leggiFoto(files);
+        return;
+      } catch (err) {
+        traccia("OCR", `Incolla nativo: ${String((err && err.message) || err).slice(0, 80)}`);
+      }
+    }
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) throw new Error("appunti non disponibili");
       const voci = await navigator.clipboard.read();
@@ -266,6 +291,20 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       traccia("OCR", `Incolla dagli appunti: ${String((err && err.message) || err).slice(0, 80)}`);
       dire("⚠️ Appunti non leggibili: tieni premuto nel riquadro e scegli Incolla", "#f59e0b");
     }
+  }
+
+  // «Scegli foto»: Galleria del telefono con più foto selezionabili; altrimenti il selettore del sistema
+  async function scegliDaGalleria() {
+    if (widgetDisponibile()) {
+      try {
+        const files = await scegliFotoGalleria();
+        if (files.length) { traccia("OCR", `Galleria: ${files.length} foto scelte`); leggiFoto(files); }
+        return;
+      } catch (err) {
+        traccia("OCR", `Galleria nativa: ${String((err && err.message) || err).slice(0, 80)}`);
+      }
+    }
+    if (inputRef.current) inputRef.current.click();
   }
 
   function suDrop(e) {
@@ -290,11 +329,39 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                 <button title="Chiudi" aria-label="Chiudi" style={{ ...bottone, padding: "6px 12px", fontSize: "0.9rem" }} onClick={() => setAperto(false)}>✕</button>
               </div>
               {esito && <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(34,197,94,0.18)", border: "1px solid #22c55e", color: T.text, fontSize: "0.8rem", fontWeight: 700 }}>{esito}</div>}
+              {haRicariche && fase === "pronto" && campi && Object.keys(campi).length > 0 && (
+                <div style={{ marginTop: 8, border: `1px solid ${scelta ? "#f59e0b" : T.border}`, borderRadius: 12, padding: 8 }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, marginBottom: 6 }}>Dove metto i dati?</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button style={versoNuova ? primario : bottone} onClick={scegliNuova}>{versoNuova ? "✓ " : ""}➕ Nuova ricarica</button>
+                    <button style={elenco ? primario : bottone} onClick={() => setElenco((v) => !v)}>📝 Già inserita</button>
+                  </div>
+                  {elenco && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, maxHeight: "28vh", overflowY: "auto" }}>
+                      {ricariche.map((r, idx) => ({ r, idx }))
+                        .sort((x, y) => String(y.r.data).localeCompare(String(x.r.data)))
+                        .slice(0, 20)
+                        .map(({ r, idx }) => {
+                          const manca = campiMancanti(r, campi);
+                          const nomi = Object.keys(manca).map(etichettaCampo).join(", ");
+                          const d = String(r.data || "");
+                          return (
+                            <button key={r.id ?? idx} disabled={!nomi} onClick={() => inEsistente(idx, manca)}
+                              style={{ ...bottone, textAlign: "left", opacity: nomi ? 1 : 0.5, borderColor: nomi ? T.accent : T.border }}>
+                              <div>{d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}{r.luogo ? ` · ${r.luogo}` : ""}{r.km ? ` · ${r.km} km` : ""}</div>
+                              <div style={{ fontSize: "0.66rem", fontWeight: 500, color: T.text2 }}>{nomi ? `Aggiungo: ${nomi}` : "Ha già questi dati"}</div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <input ref={inputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
               onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; leggiFoto(f); }} />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button style={primario} disabled={fase === "lettura"} onClick={() => inputRef.current && inputRef.current.click()}>{fase === "lettura" ? "Lettura in corso…" : "Scegli foto"}</button>
+              <button style={primario} disabled={fase === "lettura"} onClick={scegliDaGalleria}>{fase === "lettura" ? "Lettura in corso…" : "Scegli foto"}</button>
               <button style={bottone} disabled={fase === "lettura"} onClick={incollaDaAppunti}>📋 Incolla</button>
               {lette.length > 0 && fase !== "lettura" && <button style={bottone} onClick={azzera}>Azzera</button>}
               <button style={bottone} onClick={() => copiaCosa("log OCR", logOcr() || "(nessun log OCR)")}>📋 Copia log</button>
@@ -351,42 +418,6 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                   <button style={bottone} onClick={() => copiaCosa("JSON", JSON.stringify(campi, null, 2))}>📋 Copia JSON</button>
                   {testoLetto && <button style={bottone} onClick={() => copiaCosa("testo letto", testoLetto)}>📋 Copia testo letto</button>}
                 </div>
-                {scelta && (
-                  <div style={{ marginTop: 10, border: `1px solid ${T.accent}`, borderRadius: 12, padding: 10 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                      <div style={{ fontSize: "0.78rem", fontWeight: 700 }}>Cosa vuoi fare con {Object.keys(scelta.campi).map(etichettaCampo).join(", ")}?</div>
-                      <button title="Chiudi" aria-label="Chiudi scelta" style={{ ...bottone, padding: "3px 9px", fontSize: "0.8rem" }} onClick={() => setScelta(null)}>✕</button>
-                    </div>
-                    {scelta.passo === "chiedi" && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        <button style={primario} onClick={() => inNuova(scelta.campi, scelta.tutti)}>➕ Crea una nuova ricarica</button>
-                        <button style={bottone} onClick={() => setScelta({ ...scelta, passo: "elenco" })}>📝 Aggiungi a una ricarica già inserita</button>
-                        <button style={bottone} onClick={() => setScelta(null)}>Annulla</button>
-                      </div>
-                    )}
-                    {scelta.passo === "elenco" && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        <div style={{ fontSize: "0.68rem", color: T.text2 }}>Scegli la ricarica: aggiungo solo i dati che le mancano, poi controlli e salvi.</div>
-                        {ricariche.map((r, idx) => ({ r, idx }))
-                          .sort((x, y) => String(y.r.data).localeCompare(String(x.r.data)))
-                          .slice(0, 20)
-                          .map(({ r, idx }) => {
-                            const manca = campiMancanti(r, scelta.campi);
-                            const nomi = Object.keys(manca).map(etichettaCampo).join(", ");
-                            const d = String(r.data || "");
-                            return (
-                              <button key={r.id ?? idx} disabled={!nomi} onClick={() => inEsistente(idx, manca)}
-                                style={{ ...bottone, textAlign: "left", opacity: nomi ? 1 : 0.5, borderColor: nomi ? T.accent : T.border }}>
-                                <div>{d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}{r.luogo ? ` · ${r.luogo}` : ""}{r.km ? ` · ${r.km} km` : ""}</div>
-                                <div style={{ fontSize: "0.66rem", fontWeight: 500, color: T.text2 }}>{nomi ? `Aggiungo: ${nomi}` : "Ha già questi dati"}</div>
-                              </button>
-                            );
-                          })}
-                        <button style={bottone} onClick={() => setScelta({ ...scelta, passo: "chiedi" })}>← Indietro</button>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             )}
           </div>

@@ -68,6 +68,8 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const [applicati, setApplicati] = useState({}); // campi già applicati uno per uno
   const [anteprime, setAnteprime] = useState([]); // una per foto: { url, w, h, marcatori, campi }
   const inputRef = useRef(null);
+  const [trascino, setTrascino] = useState(false); // un'immagine è sopra il riquadro
+  const leggiRef = useRef(null);            // sempre l'ultima leggiFoto (per l'incolla da tastiera)
   const accRef = useRef({});                // campi letti finora, grezzi
 
   const bottone = { padding: "8px 12px", borderRadius: 10, border: `1px solid ${T.border}`, background: "transparent", color: T.text, fontSize: "0.78rem", fontWeight: 700, cursor: "pointer" };
@@ -198,6 +200,30 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const testoLetto = testi.filter((x) => x.testo).map((x) => `--- ${x.nome} ---\n${x.testo}`).join("\n\n");
   const logOcr = () => testoDiario(leggiDiario().filter((v) => v.categoria === "OCR"));
 
+  leggiRef.current = leggiFoto;
+
+  // Ctrl+V / incolla: se negli appunti c'è un'immagine, la legge (a finestra aperta)
+  useEffect(() => {
+    if (!aperto) return undefined;
+    const onPaste = (e) => {
+      const items = Array.from((e.clipboardData && e.clipboardData.items) || []);
+      const imgs = items.filter((i) => i.kind === "file" && i.type.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean);
+      if (!imgs.length) return;
+      e.preventDefault();
+      if (leggiRef.current) leggiRef.current(imgs);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [aperto]);
+
+  function suDrop(e) {
+    e.preventDefault();
+    setTrascino(false);
+    const imgs = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter((f) => f.type.startsWith("image/"));
+    if (imgs.length) leggiFoto(imgs);
+    else dire("⚠️ Trascina un'immagine", "#f59e0b");
+  }
+
   const prompt = costruisciPromptRicarica({ luogo: settings && settings.luogo, prezzo: settings && settings.prezzo });
 
   return (
@@ -216,6 +242,13 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
               <button style={primario} disabled={fase === "lettura"} onClick={() => inputRef.current && inputRef.current.click()}>{fase === "lettura" ? "Lettura in corso…" : "Scegli foto"}</button>
               {lette.length > 0 && fase !== "lettura" && <button style={bottone} onClick={azzera}>Azzera</button>}
               <button style={bottone} onClick={() => copiaCosa("log OCR", logOcr() || "(nessun log OCR)")}>📋 Copia log</button>
+            </div>
+            <div
+              onDragOver={(e) => { e.preventDefault(); if (!trascino) setTrascino(true); }}
+              onDragLeave={() => setTrascino(false)}
+              onDrop={suDrop}
+              style={{ marginTop: 8, padding: "16px 10px", textAlign: "center", borderRadius: 12, border: `2px dashed ${trascino ? T.accent : T.border}`, background: trascino ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.03)", color: T.text2, fontSize: "0.78rem", fontWeight: 600 }}>
+              {fase === "lettura" ? "Lettura in corso…" : "Trascina qui la foto oppure incollala (Ctrl+V)"}
             </div>
             <div style={{ marginTop: 6, fontSize: "0.68rem", color: T.text2 }}>Scegli le foto (anche insieme): cruscotto, oppure le 3 schermate dell'app: km totali, batteria, statistiche. Puoi anche condividerle con EVFuel da Galleria: si apre qui già letto.</div>
 

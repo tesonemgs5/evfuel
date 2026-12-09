@@ -72,6 +72,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const [anteprime, setAnteprime] = useState([]); // una per foto: { url, w, h, marcatori, campi }
   const inputRef = useRef(null);
   const [trascino, setTrascino] = useState(false); // un'immagine è sopra il riquadro
+  const [esito, setEsito] = useState("");             // conferma «applicato» mostrata dentro la finestra
   const leggiRef = useRef(null);            // sempre l'ultima leggiFoto (per l'incolla da tastiera)
   const accRef = useRef({});                // campi letti finora, grezzi
 
@@ -86,7 +87,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setCampi(validi); setAvvisi(av); setFase("pronto");
   }
 
-  function azzera() { anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); setScelta(null); setVersoNuova(false); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
+  function azzera() { setEsito(""); anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); setScelta(null); setVersoNuova(false); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
 
   async function leggiFoto(elenco) {
     const files = (Array.isArray(elenco) ? elenco : [elenco]).filter(Boolean);
@@ -127,7 +128,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       if (tipo === "energia") {
         const aRif = trovati.data ? Number(String(trovati.data).slice(0, 4)) : anno;
         for (const l of listeParole) {
-          const tt = trovaTooltip(l.parole, aRif);
+          const tt = trovaTooltip(l.parole, aRif, new Date(), settings && Number(settings.batteria) > 0 ? Number(settings.batteria) * 1.3 : 100);
           if (tt) {
             trovati = { ...trovati, kwh_eff: tt.kwh, ...(tt.data ? { data: tt.data } : {}) };
             marcatori = [{ campo: "tooltip", campi: tt.data ? ["data", "kwh_eff"] : ["kwh_eff"], bbox: tt.bbox }];
@@ -183,10 +184,10 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     traccia("OCR", `Applicati alla nuova ricarica: ${nomiCampi(cs)}`);
     onApplica(cs);
     setScelta(null);
+    setEsito(`✅ Applicato al modulo: ${Object.keys(cs).map(etichettaCampo).join(", ")}`);
     if (tutti) {
-      azzera();
-      setAperto(false);
       dire("📷 Campi compilati: controlla e salva", "#22c55e");
+      setTimeout(() => { azzera(); setAperto(false); }, 1300);
     } else {
       setVersoNuova(true);
       setApplicati((v) => ({ ...v, ...Object.fromEntries(Object.keys(cs).map((c) => [c, true])) }));
@@ -198,7 +199,8 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     traccia("OCR", `Aggiunti a una ricarica già inserita: ${nomiCampi(cs)}`);
     setScelta(null);
     onAggiungiARicarica(idx, cs);
-    setAperto(false);
+    setEsito(`✅ Aggiunto alla ricarica: ${Object.keys(cs).map(etichettaCampo).join(", ")}`);
+    setTimeout(() => setAperto(false), 1300);
   }
 
   function chiediDove(cs, tutti) {
@@ -264,9 +266,12 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       {aperto && (
         <div onClick={() => setAperto(false)} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 9000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
           <div onClick={(e) => e.stopPropagation()} style={{ background: T.bg, color: T.text, border: `1px solid ${T.border}`, borderRadius: 16, padding: 14, width: "100%", maxWidth: 460, maxHeight: "88vh", overflowY: "auto" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-              <div style={{ fontSize: "0.8rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em" }}>📷 Compila da foto</div>
-              <button style={bottone} onClick={() => setAperto(false)}>Chiudi</button>
+            <div style={{ position: "sticky", top: -14, zIndex: 5, background: T.bg, margin: "-14px -14px 10px", padding: "14px 14px 8px", borderBottom: `1px solid ${T.border}` }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div style={{ fontSize: "0.8rem", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.1em" }}>📷 Compila da foto</div>
+                <button title="Chiudi" aria-label="Chiudi" style={{ ...bottone, padding: "6px 12px", fontSize: "0.9rem" }} onClick={() => setAperto(false)}>✕</button>
+              </div>
+              {esito && <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(34,197,94,0.18)", border: "1px solid #22c55e", color: T.text, fontSize: "0.8rem", fontWeight: 700 }}>{esito}</div>}
             </div>
             <input ref={inputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
               onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; leggiFoto(f); }} />
@@ -327,8 +332,9 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                 </div>
                 {scelta && (
                   <div style={{ marginTop: 10, border: `1px solid ${T.accent}`, borderRadius: 12, padding: 10 }}>
-                    <div style={{ fontSize: "0.78rem", fontWeight: 700, marginBottom: 8 }}>
-                      Cosa vuoi fare con {Object.keys(scelta.campi).map(etichettaCampo).join(", ")}?
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <div style={{ fontSize: "0.78rem", fontWeight: 700 }}>Cosa vuoi fare con {Object.keys(scelta.campi).map(etichettaCampo).join(", ")}?</div>
+                      <button title="Chiudi" aria-label="Chiudi scelta" style={{ ...bottone, padding: "3px 9px", fontSize: "0.8rem" }} onClick={() => setScelta(null)}>✕</button>
                     </div>
                     {scelta.passo === "chiedi" && (
                       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

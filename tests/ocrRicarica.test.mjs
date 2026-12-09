@@ -193,3 +193,10 @@ test("statistiche: giorno di dicembre letto a gennaio finisce nell'anno prima", 
   assert.equal(t.data, "2026-12-28");
   assert.equal(t.kwh, 12.5);
 });
+
+test("statistiche: l'icona del riquadro letta come cifra («128.73») si corregge con il massimo plausibile", async () => {
+  const { trovaTooltip } = await import("../src/ocrRicarica.js");
+  const p = paroleStatistiche(true).map((w) => (w.text === "028.73kWh" ? { ...w, text: "128.73kWh" } : w));
+  assert.equal(trovaTooltip(p, 2026, new Date("2026-12-09T12:00:00Z"), 79).kwh, 28.73);
+  assert.equal(trovaTooltip(paroleStatistiche(true), 2026, new Date("2026-12-09T12:00:00Z"), 79).kwh, 28.73);
+});

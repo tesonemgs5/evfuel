@@ -321,14 +321,14 @@ function valoriKwh(P) {
   for (let i = 0; i < P.length; i++) {
     const t = txt(P[i]);
     const m = /(\d[\d.,]*)\s*k\s*w\s*[hn]/i.exec(t);
-    if (m) { const v = leggiNumero(m[1]); if (v >= 0) out.push({ valore: v, bbox: P[i].bbox, intero: !/[.,]/.test(m[1]) }); continue; }
+    if (m) { const v = leggiNumero(m[1]); if (v >= 0) out.push({ valore: v, grezzo: m[1], bbox: P[i].bbox, intero: !/[.,]/.test(m[1]) }); continue; }
     const solo = /^\D{0,2}(\d[\d.,]*)$/.exec(t);
     const prossima = P[i + 1];
     if (solo && prossima && new RegExp("^" + KWH, "i").test(txt(prossima)) && reKwh.test(txt(prossima))) {
       const a = P[i].bbox, b = prossima.bbox;
       const stessaRiga = Math.abs((a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2) <= Math.max(a.y1 - a.y0, 1);
       const v = leggiNumero(solo[1]);
-      if (stessaRiga && v >= 0) out.push({ valore: v, bbox: { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }, intero: !/[.,]/.test(solo[1]) });
+      if (stessaRiga && v >= 0) out.push({ valore: v, grezzo: solo[1], bbox: { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }, intero: !/[.,]/.test(solo[1]) });
     }
   }
   return out;
@@ -336,7 +336,8 @@ function valoriKwh(P) {
 
 // Il riquadro che il grafico mostra toccando un giorno: «15 Nov» con sotto «28.73kWh», nello stesso quadratino.
 // Le date del periodo («11 nov 2026») hanno l'anno; le etichette dell'asse («20 Nov», «20kWh») non hanno un valore subito sotto.
-export function trovaTooltip(parole, anno = new Date().getFullYear(), oggi = new Date()) {
+// max: kWh massimi plausibili in un giorno; se il valore li supera perché il quadratino dell'icona è stato letto come cifra («128.73» invece di «28.73»), si toglie la prima cifra.
+export function trovaTooltip(parole, anno = new Date().getFullYear(), oggi = new Date(), max = 100) {
   const P = (Array.isArray(parole) ? parole : []).filter((w) => w && w.bbox);
   const txt = (k) => String((P[k] && P[k].text) || "").trim();
   const soloAnno = (k) => /^(19|20)\d\d/.test(txt(k));
@@ -367,13 +368,18 @@ export function trovaTooltip(parole, anno = new Date().getFullYear(), oggi = new
   }
   if (!meglio) return null;
   const { d, v } = meglio;
-  if (!(v.valore >= 0.1 && v.valore <= 300)) return null;
+  let valore = v.valore;
+  if (max > 0 && valore > max && v.grezzo) {
+    const senza = leggiNumero(String(v.grezzo).slice(1));
+    if (senza >= 0.1 && senza <= max) valore = senza;
+  }
+  if (!(valore >= 0.1 && valore <= 300)) return null;
   let a = Number(anno);
   let iso = dataIso(d.giorno, d.mese, a);
   if (iso && new Date(iso + "T00:00:00Z") > new Date(oggi.getTime() + 86400000)) iso = dataIso(d.giorno, d.mese, a - 1);
   const pad2 = 2;
   const bbox = { x0: Math.min(d.bbox.x0, v.bbox.x0) - pad2, y0: Math.min(d.bbox.y0, v.bbox.y0) - pad2, x1: Math.max(d.bbox.x1, v.bbox.x1) + pad2, y1: Math.max(d.bbox.y1, v.bbox.y1) + pad2 };
-  return { kwh: v.valore, data: iso, giorno: d.giorno, mese: d.mese, bbox };
+  return { kwh: valore, data: iso, giorno: d.giorno, mese: d.mese, bbox };
 }
 
 // «Energia totale» del periodo: il valore in kWh sta subito sopra la scritta (non le etichette dell'asse del grafico).

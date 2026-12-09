@@ -63,6 +63,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const [campi, setCampi] = useState(null);
   const [avvisi, setAvvisi] = useState([]);
   const [incollato, setIncollato] = useState("");
+  const [applicati, setApplicati] = useState({}); // campi già applicati uno per uno
   const [anteprime, setAnteprime] = useState([]); // una per foto: { url, w, h, marcatori, campi }
   const inputRef = useRef(null);
   const accRef = useRef({});                // campi letti finora, grezzi
@@ -78,7 +79,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setCampi(validi); setAvvisi(av); setFase("pronto");
   }
 
-  function azzera() { anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
+  function azzera() { anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
 
   async function leggiFoto(elenco) {
     const files = (Array.isArray(elenco) ? elenco : [elenco]).filter(Boolean);
@@ -149,6 +150,15 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     mostra(accRef.current);
   }
 
+  // Applica un solo dato al modulo: il popup resta aperto per gli altri.
+  function applicaUno(c) {
+    if (!campi || campi[c] == null) return;
+    traccia("OCR", `Applicato al modulo (solo uno): ${c}`);
+    onApplica({ [c]: campi[c] });
+    setApplicati((v) => ({ ...v, [c]: true }));
+    dire(`📷 ${etichettaCampo(c)} applicato`, "#22c55e");
+  }
+
   function applica() {
     if (!campi || !Object.keys(campi).length) return;
     traccia("OCR", `Applicati al modulo: ${nomiCampi(campi)}`);
@@ -212,9 +222,9 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                 {Object.keys(campi).length === 0 ? (
                   <div style={{ fontSize: "0.75rem", color: "#f59e0b" }}>Non ho trovato campi. Prova con una foto più nitida, oppure usa il JSON da un'AI.</div>
                 ) : (
-                  <div style={{ fontSize: "0.78rem", color: T.text, display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 10px" }}>
+                  <div style={{ fontSize: "0.78rem", color: T.text, display: "grid", gridTemplateColumns: "auto 1fr auto", gap: "4px 10px", alignItems: "center" }}>
                     {CAMPI_RICARICA.filter((c) => campi[c] != null).map((c) => (
-                      <div key={c} style={{ display: "contents" }}><span style={{ color: T.text2 }}>{etichettaCampo(c)}</span><span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span></div>
+                      <div key={c} style={{ display: "contents" }}><span style={{ color: T.text2 }}>{etichettaCampo(c)}</span><span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span><button style={{ ...bottone, padding: "3px 8px", fontSize: "0.68rem" }} onClick={() => applicaUno(c)}>{applicati[c] ? "✓ Applicato" : "Applica"}</button></div>
                     ))}
                   </div>
                 )}

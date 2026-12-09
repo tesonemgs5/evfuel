@@ -6,6 +6,7 @@ import { ImpostazioniAggiornamenti, inApk } from './aggiornamenti';
 import SezioneStatistiche from './statistiche';
 import { avviaDiario, traccia } from './diario';
 import { PannelloDiario, AvvisoSupabase, PulsantiAntipausa } from './DiarioUI';
+import CompilaDaFoto from './CompilaDaFoto.jsx';
 
 // Versione: A.GGG.HHMM + #NN (numero build GitHub Actions, se presente)
 const APP_VERSION = (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev')
@@ -753,6 +754,18 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
     else if (fLuogo === def) setFLuogo('');
   };
 
+  // Campi letti da una foto (OCR) o da un JSON: riempiono il modulo, poi controlli e salvi tu.
+  const applicaDaFoto = (c) => {
+    if (c.data) setFData(c.data);
+    if (c.luogo) setFLuogo(String(c.luogo).toUpperCase());
+    if (c.km != null) setFKm(toInputStr(c.km, true));
+    if (c.km_parziali != null) setFKmParz(toInputStr(c.km_parziali, true));
+    if (c.pct_prima != null) setFPrima(toInputStr(c.pct_prima));
+    if (c.pct_dopo != null) setFDopo(toInputStr(c.pct_dopo));
+    if (c.kwh_eff != null) setFKwh(toInputStr(c.kwh_eff));
+    if (c.prezzo_kwh != null) cambiaPrezzo(toInputStr(c.prezzo_kwh));
+  };
+
   const prima = parseIt(fPrima) || 0;
   const dopo  = parseIt(fDopo)  || 0;
   const diff  = dopo - prima;
@@ -790,6 +803,7 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
       <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.12em', color: T.text2, marginBottom: 12 }}>
         {editIdx !== null ? '✏️ Modifica Ricarica' : 'Nuova Ricarica'}
       </div>
+      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} />}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label style={{ fontSize: '0.62rem', textTransform: 'uppercase', color: T.text2 }}>Data</label>

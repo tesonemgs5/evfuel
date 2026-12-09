@@ -39,11 +39,11 @@ export function idDispositivo() {
 // ── Categorie e filtri ─────────────────────────────────────────
 export const FILTRI_DIARIO = [
   ["tutto", "Tutto"], ["errori", "Errori"], ["allarmi", "🚨 Allarmi"], ["supabase", "Supabase"],
-  ["rete", "Rete"], ["tocchi", "Tocchi"], ["pagine", "Pagine"], ["ciclo", "Avvio/chiusura"],
+  ["rete", "Rete"], ["ocr", "📷 OCR"], ["tocchi", "Tocchi"], ["pagine", "Pagine"], ["ciclo", "Avvio/chiusura"],
 ];
 const MAPPA_CATEGORIE = {
   "Allarme": "allarmi", "Errore": "errori", "Supabase": "supabase", "Connessione": "rete",
-  "Tocco": "tocchi", "Pagina": "pagine", "Ciclo di vita": "ciclo",
+  "OCR": "ocr", "Tocco": "tocchi", "Pagina": "pagine", "Ciclo di vita": "ciclo",
 };
 export function categoriaVoce(v) { return MAPPA_CATEGORIE[v?.categoria] || "errori"; }
 export function voceInFiltro(v, filtro) {
@@ -53,7 +53,7 @@ export function voceInFiltro(v, filtro) {
   return cat === filtro;
 }
 export function iconaCategoria(cat) {
-  return ({ allarmi: "🚨 ", errori: "⚠️ ", supabase: "🗄️ ", rete: "📶 ", tocchi: "👆 ", pagine: "🧭 ", ciclo: "🔄 " })[cat] || "";
+  return ({ allarmi: "🚨 ", errori: "⚠️ ", supabase: "🗄️ ", rete: "📶 ", ocr: "📷 ", tocchi: "👆 ", pagine: "🧭 ", ciclo: "🔄 " })[cat] || "";
 }
 
 // ── Scrittura su localStorage (anello 1000 voci / 200 KB) ────────────

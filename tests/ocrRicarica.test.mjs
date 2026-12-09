@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { leggiNumero, estraiRicarica, normalizzaCampiRicarica, estraiJson, unisciCampi, costruisciPromptRicarica, CAMPI_RICARICA } from "../src/ocrRicarica.js";
+
+test("numeri all'italiana: migliaia, virgola, punto", () => {
+  assert.equal(leggiNumero("12.345"), 12345);
+  assert.equal(leggiNumero("23,45"), 23.45);
+  assert.equal(leggiNumero("1.234,5"), 1234.5);
+  assert.equal(leggiNumero("0.45"), 0.45);
+  assert.equal(leggiNumero(" 7 "), 7);
+  assert.ok(Number.isNaN(leggiNumero("abc")));
+});
+
+test("schermata completa: tutti i campi", () => {
+  const { campi } = estraiRicarica("ENEL X\n12/03/2027\nEnergia erogata 23,45 kWh\n0,45 €/kWh\nTotale € 10,55\nSOC 20% → 80%\n45.321 km");
+  assert.deepEqual(campi, { data: "2027-03-12", kwh_eff: 23.45, prezzo_kwh: 0.45, pct_prima: 20, pct_dopo: 80, km: 45321, luogo: "ENEL X" });
+});
+
+test("kWh erogati e non i kW di potenza", () => {
+  assert.equal(estraiRicarica("Potenza 11 kW\nEnergia 23,45 kWh").campi.kwh_eff, 23.45);
+  assert.equal(estraiRicarica("Potenza 22 kW").campi.kwh_eff, undefined);
+});
+
+test("il prezzo si ricava da costo / kWh se non c'è il €/kWh", () => {
+  const { campi } = estraiRicarica("Energia 20,00 kWh\nTotale 9,00 €");
+  assert.equal(campi.prezzo_kwh, 0.45);
+});
+
+test("percentuali: con freccia, con due valori, con uno solo", () => {
+  assert.deepEqual([estraiRicarica("da 15% -> 85%").campi.pct_prima, estraiRicarica("da 15% -> 85%").campi.pct_dopo], [15, 85]);
+  const due = estraiRicarica("Batteria 90%\nInizio 25%").campi;
+  assert.deepEqual([due.pct_prima, due.pct_dopo], [25, 90]);
+  const uno = estraiRicarica("Batteria 80%").campi;
+  assert.equal(uno.pct_prima, undefined);
+  assert.equal(uno.pct_dopo, undefined);
+});
+
+test("km totali (odometro) e km parziali (trip)", () => {
+  const { campi } = estraiRicarica("ODO 45.321 km\nTRIP 123,4 km");
+  assert.equal(campi.km, 45321);
+  assert.equal(campi.km_parziali, 123.4);
+});
+
+test("date: numerica, con mese in lettere, impossibile", () => {
+  assert.equal(estraiRicarica("Data 5-1-27").campi.data, "2027-01-05");
+  assert.equal(estraiRicarica("12 dic 2026").campi.data, "2026-12-12");
+  assert.equal(estraiRicarica("31/02/2027").campi.data, undefined);
+});
+
+test("testo senza niente di utile: nessun campo", () => {
+  assert.deepEqual(estraiRicarica("ciao come stai").campi, {});
+  assert.deepEqual(estraiRicarica("").campi, {});
+});
+
+test("JSON da un'AI: nomi alternativi, stringhe, valori fuori scala ignorati", () => {
+  const { campi, avvisi } = normalizzaCampiRicarica({ Data: "12/03/2027", stazione: "ionity", km_totali: "45.321", SOC_inizio: "20", soc_fine: 80, kwh: "23,45", prezzo: 0.49, extra: "boh" });
+  assert.deepEqual(campi, { data: "2027-03-12", luogo: "IONITY", km: 45321, pct_prima: 20, pct_dopo: 80, kwh_eff: 23.45, prezzo_kwh: 0.49 });
+  assert.equal(avvisi.length, 0);
+  const sporco = normalizzaCampiRicarica({ pct_prima: 150, kwh_eff: "boh", prezzo_kwh: 40, data: "mai" });
+  assert.deepEqual(sporco.campi, {});
+  assert.equal(sporco.avvisi.length, 4);
+});
+
+test("JSON: % dopo non maggiore di % prima = avviso; null = campo assente", () => {
+  const r = normalizzaCampiRicarica({ pct_prima: 80, pct_dopo: 30, kwh_eff: null, km: "" });
+  assert.equal(r.campi.kwh_eff, undefined);
+  assert.equal(r.campi.km, undefined);
+  assert.match(r.avvisi.join(" "), /% dopo non è maggiore/);
+  assert.equal(normalizzaCampiRicarica([1, 2]).avvisi.length, 1);
+});
+
+test("estraiJson: anche dentro un blocco di codice e con testo intorno", () => {
+  assert.deepEqual(estraiJson('Ecco:\n```json\n{"km": 100}\n```\nfatto'), { km: 100 });
+  assert.equal(estraiJson("nessun json"), null);
+  assert.equal(estraiJson("{non valido"), null);
+});
+
+test("unisciCampi: la prima lettura ha la precedenza, la seconda riempie i vuoti", () => {
+  assert.deepEqual(unisciCampi({ km: 1 }, { km: 2, kwh_eff: 3 }), { km: 1, kwh_eff: 3 });
+});
+
+test("il prompt per l'AI elenca tutti i campi del modulo", () => {
+  const p = costruisciPromptRicarica({ luogo: "casa", prezzo: 0.27 });
+  for (const c of CAMPI_RICARICA) assert.ok(p.includes(`"${c}"`), "manca " + c);
+  assert.match(p, /SOLO con un JSON/);
+  assert.match(p, /CASA/);
+});

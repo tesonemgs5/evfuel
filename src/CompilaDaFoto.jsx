@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { leggiConMotore } from "./ocrMotori.js";
-import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
+import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, trovaCampiNelleParole, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
 import { traccia, testoDiario, leggiDiario } from "./diario.js";
 
 async function copia(testo) {
@@ -23,6 +23,35 @@ const nomiCampi = (campi) => Object.keys(campi).join(", ") || "nessuno";
 // sono sempre le stesse (vedi estraiSchermata): km totali, % prima, kWh + data. Le foto si sommano finché non premi «Applica».
 // In alternativa: copi il prompt, lo dai a un'AI con la foto e incolli il JSON che risponde.
 const ETICHETTA_SCHERMATA = { km: "km totali", batteria: "% prima", energia: "kWh e data", cruscotto: "cruscotto: km totali e % prima" };
+// Foto con quadratini numerati sui campi letti (1, 2, 3...) e legenda sotto.
+function dimensioniImmagine(url) {
+  return new Promise((ok) => { const im = new Image(); im.onload = () => ok({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => ok({ w: 0, h: 0 }); im.src = url; });
+}
+function FotoConQuadratini({ anteprima, T, numero }) {
+  const { url, w, h, marcatori, campi } = anteprima;
+  const ok = w > 0 && h > 0;
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ position: "relative", width: "100%", lineHeight: 0 }}>
+        <img src={url} alt={`Foto ${numero}`} style={{ width: "100%", borderRadius: 8, display: "block" }} />
+        {ok && marcatori.map((m, i) => (
+          <div key={m.campo} style={{ position: "absolute", left: `${(m.bbox.x0 / w) * 100}%`, top: `${(m.bbox.y0 / h) * 100}%`,
+            width: `${((m.bbox.x1 - m.bbox.x0) / w) * 100}%`, height: `${((m.bbox.y1 - m.bbox.y0) / h) * 100}%`,
+            border: "2px solid #22c55e", borderRadius: 3, boxSizing: "border-box" }}>
+            <span style={{ position: "absolute", left: -2, top: -16, minWidth: 16, height: 16, padding: "0 3px", background: "#22c55e", color: "#04121a",
+              fontSize: 11, fontWeight: 800, lineHeight: "16px", textAlign: "center", borderRadius: 3, boxSizing: "border-box" }}>{i + 1}</span>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: "0.7rem", color: T.text2, marginTop: 4 }}>
+        {marcatori.length
+          ? marcatori.map((m, i) => <div key={m.campo}><b style={{ color: "#22c55e" }}>{i + 1}</b> = {etichettaCampo(m.campo)}: <span style={{ fontFamily: "monospace" }}>{String(campi[m.campo])}</span></div>)
+          : "Nessun campo da segnare su questa foto."}
+      </div>
+    </div>
+  );
+}
+
 const fotoCompleta = (tipo, c) => tipo === "km" ? c.km != null : tipo === "batteria" ? c.pct_prima != null : tipo === "cruscotto" ? (c.km != null && c.pct_prima != null) : tipo === "energia" ? (c.kwh_eff != null && c.data != null) : false;
 
 export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica, fotoIniziali, onFotoUsata }) {
@@ -34,6 +63,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const [campi, setCampi] = useState(null);
   const [avvisi, setAvvisi] = useState([]);
   const [incollato, setIncollato] = useState("");
+  const [anteprime, setAnteprime] = useState([]); // una per foto: { url, w, h, marcatori, campi }
   const inputRef = useRef(null);
   const accRef = useRef({});                // campi letti finora, grezzi
 
@@ -48,7 +78,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setCampi(validi); setAvvisi(av); setFase("pronto");
   }
 
-  function azzera() { accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
+  function azzera() { anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
 
   async function leggiFoto(elenco) {
     const files = (Array.isArray(elenco) ? elenco : [elenco]).filter(Boolean);
@@ -60,6 +90,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       traccia("OCR", `Foto ${i + 1}/${files.length}: ${Math.round(file.size / 1024)} KB, ${file.type || "tipo sconosciuto"}`);
       setStato({});
       let tipo = null, daSchermata = {}, generici = {};
+      const listeParole = [];
       const nuoviTesti = [];
       for (const [motore, nome] of MOTORI) {
         // Il secondo motore serve solo se il primo non ha trovato tutto quello che serve.
@@ -70,6 +101,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
         try {
           const r = await leggiConMotore(motore, file, (v) => setStato((st) => ({ ...st, [motore]: v })));
           const testo = r.text || "";
+          if (r.words && r.words.length) listeParole.push(r.words);
           nuoviTesti.push({ nome: `Foto ${i + 1} · ${nome}`, testo });
           const e = estraiDaTesto(testo, anno);
           if (e.schermata) { tipo = tipo || e.schermata; daSchermata = unisciCampi(daSchermata, e.campi); }
@@ -83,6 +115,14 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       }
       const trovati = tipo ? daSchermata : generici;
       accRef.current = { ...accRef.current, ...trovati };
+      // quadratini numerati: si usa la lettura delle parole che ritrova più campi
+      let marcatori = [];
+      for (const parole of listeParole) { const m = trovaCampiNelleParole(parole, trovati); if (m.length > marcatori.length) marcatori = m; }
+      try {
+        const url = URL.createObjectURL(file);
+        const { w, h } = await dimensioniImmagine(url);
+        setAnteprime((v) => [...v, { url, w, h, marcatori, campi: trovati }]);
+      } catch { /* l'anteprima non è essenziale */ }
       setTesti((vecchi) => [...vecchi, ...nuoviTesti]);
       setLette((v) => [...v, Object.keys(trovati).length ? `✓ ${tipo ? ETICHETTA_SCHERMATA[tipo] : nomiCampi(trovati)}` : "✗ non riconosciuta"]);
       traccia("OCR", `Foto ${i + 1}: ${tipo ? "schermata " + tipo : "generica"}; campi ${nomiCampi(trovati)}`);
@@ -147,6 +187,8 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                 {lette.map((r, i) => <div key={i}>Foto {i + 1}: {r}</div>)}
               </div>
             )}
+
+            {anteprime.map((a, i) => <FotoConQuadratini key={a.url} anteprima={a} T={T} numero={i + 1} />)}
 
             {fase === "lettura" && (
               <div style={{ marginTop: 8, fontSize: "0.72rem", color: T.text2 }}>

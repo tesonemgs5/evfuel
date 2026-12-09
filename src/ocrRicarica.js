@@ -264,3 +264,41 @@ export function costruisciPromptRicarica({ luogo = "", prezzo = null } = {}) {
     "Se le foto sono schermate dell'app dell'auto: «Chilometraggio totale» = km; «Batteria» in % nella scheda del veicolo = pct_prima; in «Statistiche globali» «Energia totale» (kWh) = kwh_eff e la data del giorno indicato nel grafico = data (anno incluso). Se la foto è il cruscotto dell'auto: «ODO» = km e la % grande della batteria = pct_prima. Lascia null tutto il resto, anche \"pct_dopo\" (non va mai compilato).",
   ].join("\n");
 }
+
+// ── Quadratini numerati sulla foto ────────────────────────────────────────────
+// Dalle parole lette dall'OCR (con il loro riquadro) trova dove stanno i valori dei campi riconosciuti.
+// Ritorna [{ campo, bbox }] nell'ordine in cui compaiono i campi: il numero del quadratino è la posizione + 1.
+export function trovaCampiNelleParole(parole, campi) {
+  const out = [];
+  const P = Array.isArray(parole) ? parole : [];
+  const num = (w) => { const m = w && /\d[\d.,]*/.exec(String(w.text || "")); return m ? leggiNumero(m[0]) : NaN; };
+  const unione = (a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+  const aggiungi = (campo, bbox) => { if (bbox) out.push({ campo, bbox }); };
+
+  if (campi.km != null) {
+    const w = P.find((x) => !/[%‰]/.test(x.text) && num(x) === campi.km);
+    if (w) aggiungi("km", w.bbox);
+  }
+  if (campi.pct_prima != null) {
+    const v = campi.pct_prima;
+    let i = P.findIndex((x, k) => num(x) === v && (/[%‰]/.test(x.text) || /^[%‰]/.test((P[k + 1] || {}).text || "")) && !/^\s*p\s*w\s*r/i.test((P[k + 2] || {}).text || ""));
+    if (i < 0) i = P.findIndex((x) => num(x) === v && /[%‰]/.test(x.text));
+    if (i >= 0) aggiungi("pct_prima", P[i].bbox);
+  }
+  if (campi.kwh_eff != null) {
+    const v = campi.kwh_eff;
+    const i = P.findIndex((x, k) => num(x) === v && (new RegExp(KWH, "i").test(x.text) || new RegExp("^" + KWH, "i").test((P[k + 1] || {}).text || "")));
+    const j = i >= 0 ? i : P.findIndex((x) => num(x) === v);
+    if (j >= 0) aggiungi("kwh_eff", P[j].bbox);
+  }
+  if (campi.data != null) {
+    const mese = new RegExp("^" + MESI_RE, "i");
+    for (let i = 0; i < P.length; i++) {
+      const t = String(P[i].text || "");
+      const unica = new RegExp("^(\\d{1,2})\\s*" + MESI_RE, "i").exec(t);
+      if (unica) { aggiungi("data", P[i].bbox); break; }
+      if (mese.test(t) && i > 0 && /^\d{1,2}$/.test(String(P[i - 1].text || "").trim())) { aggiungi("data", unione(P[i - 1].bbox, P[i].bbox)); break; }
+    }
+  }
+  return out;
+}

@@ -119,3 +119,14 @@ test("cruscotto: km dall'ODO e % batteria grande, senza % pwr né % dopo", async
   assert.deepEqual(r.campi, { km: 10978, pct_prima: 35 });
   assert.equal(estraiDaTesto(testo, 2026).campi.pct_dopo, undefined);
 });
+
+test("quadratini: trova le parole dei campi sulla foto del cruscotto", async () => {
+  const { trovaCampiNelleParole } = await import("../src/ocrRicarica.js");
+  const b = (x) => ({ x0: x, y0: 0, x1: x + 10, y1: 10 });
+  const parole = [
+    { text: "35", bbox: b(0) }, { text: "%", bbox: b(20) }, { text: "ODO", bbox: b(40) },
+    { text: "10978", bbox: b(60) }, { text: "km", bbox: b(80) }, { text: "0", bbox: b(100) }, { text: "%", bbox: b(110) }, { text: "pwr", bbox: b(120) },
+  ];
+  const r = trovaCampiNelleParole(parole, { km: 10978, pct_prima: 35 });
+  assert.deepEqual(r.map((x) => [x.campo, x.bbox.x0]), [["km", 60], ["pct_prima", 0]]);
+});

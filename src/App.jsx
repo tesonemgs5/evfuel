@@ -732,7 +732,7 @@ function VerificaConsumo({ ricariche, settings, T }) {
   );
 }
 
-function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToast, theme, fotoCondivise, onFotoUsata }) {
+function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToast, theme, fotoCondivise, onFotoUsata, onAggiungiARicarica, campiIniziali, onCampiUsati }) {
   const T = theme || S;
   const ex = editIdx !== null ? ricariche[editIdx] : null;
   const [fData,   setFData]   = useState(ex ? ex.data : today());
@@ -765,6 +765,15 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
     if (c.kwh_eff != null) setFKwh(toInputStr(c.kwh_eff));
     if (c.prezzo_kwh != null) cambiaPrezzo(toInputStr(c.prezzo_kwh));
   };
+
+  // Dati letti da una foto e aggiunti a una ricarica già inserita: riempiono i campi mancanti, poi controlli e salvi.
+  useEffect(() => {
+    if (!campiIniziali) return;
+    applicaDaFoto(campiIniziali);
+    if (onCampiUsati) onCampiUsati();
+    showToast('📷 Dati aggiunti alla ricarica: controlla e salva', '#22c55e');
+    // eslint-disable-next-line
+  }, []);
 
   const prima = parseIt(fPrima) || 0;
   const dopo  = parseIt(fDopo)  || 0;
@@ -803,7 +812,7 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
       <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.12em', color: T.text2, marginBottom: 12 }}>
         {editIdx !== null ? '✏️ Modifica Ricarica' : 'Nuova Ricarica'}
       </div>
-      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} fotoIniziali={fotoCondivise} onFotoUsata={onFotoUsata} />}
+      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} fotoIniziali={fotoCondivise} onFotoUsata={onFotoUsata} ricariche={ricariche} onAggiungiARicarica={onAggiungiARicarica} />}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label style={{ fontSize: '0.62rem', textTransform: 'uppercase', color: T.text2 }}>Data</label>
@@ -912,6 +921,7 @@ export default function App() {
   });
   const [editIdx,    setEditIdx]    = useState(null);
   const [fotoCondivise, setFotoCondivise] = useState(null);
+  const [campiDaFoto, setCampiDaFoto] = useState(null); // dati letti da foto da aggiungere a una ricarica già inserita
   const [confirmIdx, setConfirmIdx] = useState(null);
   const [mesiAperti, setMesiAperti] = useState({});
   const [showConsumo, setShowConsumo] = useState(false);
@@ -1450,7 +1460,7 @@ export default function App() {
         {view === 'home' && (
           <>
             {editIdx !== null && (
-              <FormRicarica settings={settings} ricariche={ricariche} editIdx={editIdx} onSave={salvaRicarica} onCancel={() => setEditIdx(null)} showToast={showToast} theme={theme} />
+              <FormRicarica settings={settings} ricariche={ricariche} editIdx={editIdx} onSave={salvaRicarica} onCancel={() => setEditIdx(null)} showToast={showToast} theme={theme} campiIniziali={campiDaFoto} onCampiUsati={() => setCampiDaFoto(null)} />
             )}
 
             {loading && <div style={{ textAlign: 'center', color: theme.text2, padding: 20 }}>Caricamento...</div>}
@@ -1526,7 +1536,7 @@ export default function App() {
           </>
         )}
 
-        {view === 'nuovo' && <FormRicarica settings={settings} ricariche={ricariche} editIdx={null} onSave={salvaRicarica} onCancel={() => setView('home')} showToast={showToast} theme={theme} fotoCondivise={fotoCondivise} onFotoUsata={() => setFotoCondivise(null)} />}
+        {view === 'nuovo' && <FormRicarica settings={settings} ricariche={ricariche} editIdx={null} onSave={salvaRicarica} onCancel={() => setView('home')} showToast={showToast} theme={theme} fotoCondivise={fotoCondivise} onFotoUsata={() => setFotoCondivise(null)} onAggiungiARicarica={(idx, cs) => { setCampiDaFoto(cs); setEditIdx(idx); setView('home'); }} />}
 
         {view === 'grafici' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

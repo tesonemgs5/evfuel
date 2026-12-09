@@ -137,3 +137,21 @@ test("cruscotto: km anche se ODO è storpiato o manca", async () => {
   assert.equal(estraiSchermata("Dall'Ultima Ricarica 143.5 km 138 km 10978km 35 %", 2026).campi.km, 10978);
   assert.equal(estraiSchermata("Dall'Ultima Ricarica ODO: 10.978 35 %", 2026).campi.km, 10978);
 });
+
+test("schermata 3: il tooltip del giorno ha la precedenza sull'Energia totale del periodo", async () => {
+  const { estraiSchermata, trovaCampiNelleParole } = await import("../src/ocrRicarica.js");
+  const txt = "Statistiche globali\nDA 11 nov 2026 FINO A 9 dic 2026\n15 Nov\n28.73kWh\n11 Nov 20 Nov 30 Nov 9 Dic\n246.08 kWh\nEnergia totale";
+  assert.deepEqual(estraiSchermata(txt, 2026).campi, { kwh_eff: 28.73, data: "2026-11-15" });
+  const b = (x) => ({ x0: x, y0: 0, x1: x + 10, y1: 10 });
+  const parole = [{ text: "11", bbox: b(0) }, { text: "nov", bbox: b(12) }, { text: "2026", bbox: b(24) },
+    { text: "15", bbox: b(100) }, { text: "Nov", bbox: b(112) }, { text: "28.73kWh", bbox: b(130) }, { text: "246.08", bbox: b(200) }, { text: "kWh", bbox: b(220) }];
+  const r = trovaCampiNelleParole(parole, { kwh_eff: 28.73, data: "2026-11-15" });
+  assert.deepEqual(r.map((x) => [x.campo, x.bbox.x0, x.bbox.x1]), [["kwh_eff", 130, 140], ["data", 100, 122]]);
+});
+
+test("campiMancanti: solo i campi vuoti della ricarica già salvata", async () => {
+  const { campiMancanti } = await import("../src/ocrRicarica.js");
+  const r = { data: "2026-11-15", luogo: "CASA", km: 10800, kmParziali: null, pctPrima: 20, pctDopo: 80, kwhEff: null, prezzoKwh: 0.2 };
+  assert.deepEqual(campiMancanti(r, { km: 10978, kwh_eff: 28.73, data: "2026-11-15", pct_prima: 35 }), { kwh_eff: 28.73 });
+  assert.deepEqual(campiMancanti(r, { km: 10978 }), {});
+});

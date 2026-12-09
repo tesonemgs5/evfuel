@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { leggiConMotore } from "./ocrMotori.js";
-import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, trovaCampiNelleParole, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
+import { estraiDaTesto, normalizzaCampiRicarica, estraiJson, unisciCampi, trovaCampiNelleParole, campiMancanti, costruisciPromptRicarica, etichettaCampo, CAMPI_RICARICA } from "./ocrRicarica.js";
 import { traccia, testoDiario, leggiDiario } from "./diario.js";
 
 async function copia(testo) {
@@ -54,7 +54,7 @@ function FotoConQuadratini({ anteprima, T, numero }) {
 
 const fotoCompleta = (tipo, c) => tipo === "km" ? c.km != null : tipo === "batteria" ? c.pct_prima != null : tipo === "cruscotto" ? (c.km != null && c.pct_prima != null) : tipo === "energia" ? (c.kwh_eff != null && c.data != null) : false;
 
-export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica, fotoIniziali, onFotoUsata }) {
+export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica, fotoIniziali, onFotoUsata, ricariche, onAggiungiARicarica }) {
   const [aperto, setAperto] = useState(false);
   const [fase, setFase] = useState("idle"); // idle | lettura | pronto
   const [stato, setStato] = useState({});   // { paddle: 0-100 | "ok" | "errore", tesseract: ... }
@@ -63,6 +63,8 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const [campi, setCampi] = useState(null);
   const [avvisi, setAvvisi] = useState([]);
   const [incollato, setIncollato] = useState("");
+  const [scelta, setScelta] = useState(null);     // { campi, tutti, passo: "chiedi" | "elenco" } mentre si decide dove mettere i dati
+  const [versoNuova, setVersoNuova] = useState(false); // scelto «nuova ricarica»: i dati singoli successivi vanno lì senza richiedere
   const [applicati, setApplicati] = useState({}); // campi già applicati uno per uno
   const [anteprime, setAnteprime] = useState([]); // una per foto: { url, w, h, marcatori, campi }
   const inputRef = useRef(null);
@@ -79,7 +81,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setCampi(validi); setAvvisi(av); setFase("pronto");
   }
 
-  function azzera() { anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
+  function azzera() { anteprime.forEach((a) => { try { URL.revokeObjectURL(a.url); } catch { /* ok */ } }); setAnteprime([]); setApplicati({}); setScelta(null); setVersoNuova(false); accRef.current = {}; setCampi(null); setAvvisi([]); setLette([]); setTesti([]); setStato({}); setFase("idle"); }
 
   async function leggiFoto(elenco) {
     const files = (Array.isArray(elenco) ? elenco : [elenco]).filter(Boolean);
@@ -150,22 +152,46 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     mostra(accRef.current);
   }
 
-  // Applica un solo dato al modulo: il popup resta aperto per gli altri.
+  // Dove mettere i dati: in una ricarica nuova (il modulo qui sotto) o in una già inserita a cui manca qualcosa.
+  const haRicariche = Array.isArray(ricariche) && ricariche.length > 0 && !!onAggiungiARicarica;
+
+  function inNuova(cs, tutti) {
+    traccia("OCR", `Applicati alla nuova ricarica: ${nomiCampi(cs)}`);
+    onApplica(cs);
+    setScelta(null);
+    if (tutti) {
+      azzera();
+      setAperto(false);
+      dire("📷 Campi compilati: controlla e salva", "#22c55e");
+    } else {
+      setVersoNuova(true);
+      setApplicati((v) => ({ ...v, ...Object.fromEntries(Object.keys(cs).map((c) => [c, true])) }));
+      dire(`📷 ${Object.keys(cs).map(etichettaCampo).join(", ")} applicato`, "#22c55e");
+    }
+  }
+
+  function inEsistente(idx, cs) {
+    traccia("OCR", `Aggiunti a una ricarica già inserita: ${nomiCampi(cs)}`);
+    setScelta(null);
+    onAggiungiARicarica(idx, cs);
+    setAperto(false);
+  }
+
+  function chiediDove(cs, tutti) {
+    if (!cs || !Object.keys(cs).length) return;
+    if (!haRicariche || (!tutti && versoNuova)) { inNuova(cs, tutti); return; }
+    setScelta({ campi: cs, tutti, passo: "chiedi" });
+  }
+
+  // Applica un solo dato: il popup resta aperto per gli altri (se va in una ricarica nuova).
   function applicaUno(c) {
     if (!campi || campi[c] == null) return;
-    traccia("OCR", `Applicato al modulo (solo uno): ${c}`);
-    onApplica({ [c]: campi[c] });
-    setApplicati((v) => ({ ...v, [c]: true }));
-    dire(`📷 ${etichettaCampo(c)} applicato`, "#22c55e");
+    chiediDove({ [c]: campi[c] }, false);
   }
 
   function applica() {
     if (!campi || !Object.keys(campi).length) return;
-    traccia("OCR", `Applicati al modulo: ${nomiCampi(campi)}`);
-    onApplica(campi);
-    azzera();
-    setAperto(false);
-    dire("📷 Campi compilati: controlla e salva", "#22c55e");
+    chiediDove(campi, true);
   }
 
   const copiaCosa = async (cosa, testo) => { const ok = await copia(testo); traccia("OCR", `Copia ${cosa}: ${ok ? "ok" : "non riuscita"}`); dire(ok ? `📋 ${cosa} copiato` : "⚠️ Copia non riuscita", ok ? "#22c55e" : "#f59e0b"); };
@@ -234,6 +260,41 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                   <button style={bottone} onClick={() => copiaCosa("JSON", JSON.stringify(campi, null, 2))}>📋 Copia JSON</button>
                   {testoLetto && <button style={bottone} onClick={() => copiaCosa("testo letto", testoLetto)}>📋 Copia testo letto</button>}
                 </div>
+                {scelta && (
+                  <div style={{ marginTop: 10, border: `1px solid ${T.accent}`, borderRadius: 12, padding: 10 }}>
+                    <div style={{ fontSize: "0.78rem", fontWeight: 700, marginBottom: 8 }}>
+                      Cosa vuoi fare con {Object.keys(scelta.campi).map(etichettaCampo).join(", ")}?
+                    </div>
+                    {scelta.passo === "chiedi" && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <button style={primario} onClick={() => inNuova(scelta.campi, scelta.tutti)}>➕ Crea una nuova ricarica</button>
+                        <button style={bottone} onClick={() => setScelta({ ...scelta, passo: "elenco" })}>📝 Aggiungi a una ricarica già inserita</button>
+                        <button style={bottone} onClick={() => setScelta(null)}>Annulla</button>
+                      </div>
+                    )}
+                    {scelta.passo === "elenco" && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div style={{ fontSize: "0.68rem", color: T.text2 }}>Scegli la ricarica: aggiungo solo i dati che le mancano, poi controlli e salvi.</div>
+                        {ricariche.map((r, idx) => ({ r, idx }))
+                          .sort((x, y) => String(y.r.data).localeCompare(String(x.r.data)))
+                          .slice(0, 20)
+                          .map(({ r, idx }) => {
+                            const manca = campiMancanti(r, scelta.campi);
+                            const nomi = Object.keys(manca).map(etichettaCampo).join(", ");
+                            const d = String(r.data || "");
+                            return (
+                              <button key={r.id ?? idx} disabled={!nomi} onClick={() => inEsistente(idx, manca)}
+                                style={{ ...bottone, textAlign: "left", opacity: nomi ? 1 : 0.5, borderColor: nomi ? T.accent : T.border }}>
+                                <div>{d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}{r.luogo ? ` · ${r.luogo}` : ""}{r.km ? ` · ${r.km} km` : ""}</div>
+                                <div style={{ fontSize: "0.66rem", fontWeight: 500, color: T.text2 }}>{nomi ? `Aggiungo: ${nomi}` : "Ha già questi dati"}</div>
+                              </button>
+                            );
+                          })}
+                        <button style={bottone} onClick={() => setScelta({ ...scelta, passo: "chiedi" })}>← Indietro</button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

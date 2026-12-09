@@ -163,7 +163,8 @@ export function estraiSchermata(testo, anno = new Date().getFullYear()) {
     const dopo = new RegExp(`energia\\s*totale[\\s\\S]{0,14}?(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*${KWH}`, "i").exec(t);
     // tooltip del grafico: «4 Dic» seguito dal valore in kWh (le date «2 dic 2026» del periodo hanno l'anno e non contano)
     const tip = new RegExp(`(\\d{1,2})\\s*${MESI_RE}\\w*\\.?(?!\\s*\\d{4})[^\\d]{0,8}(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*${KWH}`, "i").exec(t);
-    const letto = (prima && prima[1]) || (dopo && dopo[1]) || (tip && tip[3]);
+    // il valore del giorno indicato nel grafico (tooltip) ha la precedenza sull'«Energia totale» del periodo
+    const letto = (tip && tip[3]) || (prima && prima[1]) || (dopo && dopo[1]);
     const kwh = letto ? leggiNumero(letto) : NaN;
     if (kwh >= 0.1 && kwh <= 300) campi.kwh_eff = kwh;
     if (tip) {
@@ -297,13 +298,30 @@ export function trovaCampiNelleParole(parole, campi) {
     if (j >= 0) aggiungi("kwh_eff", P[j].bbox);
   }
   if (campi.data != null) {
-    const mese = new RegExp("^" + MESI_RE, "i");
+    // si cerca proprio il giorno e il mese della data letta (non le date del periodo, che hanno l'anno)
+    const giorno = Number(String(campi.data).slice(8, 10)), meseN = Number(String(campi.data).slice(5, 7));
+    const meseDi = (t) => { const m = new RegExp("^" + MESI_RE, "i").exec(String(t || "").trim()); return m ? MESI[m[1].toLowerCase()] : null; };
+    const annoDopo = (k) => /^\s*(19|20)\d\d/.test((P[k] || {}).text || "");
     for (let i = 0; i < P.length; i++) {
       const t = String(P[i].text || "");
       const unica = new RegExp("^(\\d{1,2})\\s*" + MESI_RE, "i").exec(t);
-      if (unica) { aggiungi("data", P[i].bbox); break; }
-      if (mese.test(t) && i > 0 && /^\d{1,2}$/.test(String(P[i - 1].text || "").trim())) { aggiungi("data", unione(P[i - 1].bbox, P[i].bbox)); break; }
+      if (unica && Number(unica[1]) === giorno && meseDi(t.slice(unica[1].length)) === meseN && !annoDopo(i + 1) && !/\d{4}/.test(t)) { aggiungi("data", P[i].bbox); break; }
+      if (meseDi(t) === meseN && i > 0 && Number(String(P[i - 1].text || "").trim()) === giorno && !annoDopo(i + 1)) { aggiungi("data", unione(P[i - 1].bbox, P[i].bbox)); break; }
     }
+  }
+  return out;
+}
+
+// Quali dei campi letti mancano in una ricarica già salvata (formato dell'app: kmParziali, pctPrima, kwhEff...).
+// Un campo manca se nella ricarica è vuoto (null, "", 0, non numero).
+const CAMPO_IN_RICARICA = { data: "data", luogo: "luogo", km: "km", km_parziali: "kmParziali", pct_prima: "pctPrima", pct_dopo: "pctDopo", kwh_eff: "kwhEff", prezzo_kwh: "prezzoKwh" };
+export function campiMancanti(ricarica, campi) {
+  const out = {};
+  for (const [c, v] of Object.entries(campi || {})) {
+    if (v == null || !(c in CAMPO_IN_RICARICA)) continue;
+    const x = (ricarica || {})[CAMPO_IN_RICARICA[c]];
+    const vuoto = x == null || x === "" || (typeof x === "number" && (!Number.isFinite(x) || x === 0));
+    if (vuoto) out[c] = v;
   }
   return out;
 }

@@ -101,7 +101,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
         try {
           const r = await leggiConMotore(motore, file, (v) => setStato((st) => ({ ...st, [motore]: v })));
           const testo = r.text || "";
-          if (r.words && r.words.length) listeParole.push(r.words);
+          if (r.words && r.words.length) listeParole.push({ parole: r.words, w: r.width || 0, h: r.height || 0 });
           nuoviTesti.push({ nome: `Foto ${i + 1} · ${nome}`, testo });
           const e = estraiDaTesto(testo, anno);
           if (e.schermata) { tipo = tipo || e.schermata; daSchermata = unisciCampi(daSchermata, e.campi); }
@@ -116,12 +116,13 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       const trovati = tipo ? daSchermata : generici;
       accRef.current = { ...accRef.current, ...trovati };
       // quadratini numerati: si usa la lettura delle parole che ritrova più campi
-      let marcatori = [];
-      for (const parole of listeParole) { const m = trovaCampiNelleParole(parole, trovati); if (m.length > marcatori.length) marcatori = m; }
+      let marcatori = [], misura = { w: 0, h: 0 };
+      for (const l of listeParole) { const m = trovaCampiNelleParole(l.parole, trovati); if (m.length > marcatori.length) { marcatori = m; misura = { w: l.w, h: l.h }; } }
       try {
         const url = URL.createObjectURL(file);
         const { w, h } = await dimensioniImmagine(url);
-        setAnteprime((v) => [...v, { url, w, h, marcatori, campi: trovati }]);
+        // i riquadri sono nelle misure dell'immagine letta dal motore (può essere ridotta), non in quelle del file
+        setAnteprime((v) => [...v, { url, w: misura.w || w, h: misura.h || h, marcatori, campi: trovati }]);
       } catch { /* l'anteprima non è essenziale */ }
       setTesti((vecchi) => [...vecchi, ...nuoviTesti]);
       setLette((v) => [...v, Object.keys(trovati).length ? `✓ ${tipo ? ETICHETTA_SCHERMATA[tipo] : nomiCampi(trovati)}` : "✗ non riconosciuta"]);

@@ -143,8 +143,13 @@ export function estraiSchermata(testo, anno = new Date().getFullYear()) {
   // (la % grande a sinistra; la «% pwr» a destra non conta). La % dopo non si legge mai da una foto.
   if (/dall.{0,3}ultima\s*ricarica/i.test(t) || (/\bODO\b/.test(t) && /\bpwr\b/i.test(t))) {
     const campi = {};
-    const odo = /ODO[^\d]{0,12}(\d{1,3}(?:[. ]\d{3})+|\d{4,7})\s*km/i.exec(t);
-    const km = odo ? leggiNumero(odo[1]) : NaN;
+    // km totali: «ODO 10978 km»; se l'OCR storpia qualcosa si ripiega sul numero dopo ODO, poi sul numero di 4+ cifre prima di «km»
+    const odo = /ODO[^\d]{0,12}(\d{1,3}(?:[. ]\d{3})+|\d{4,7})\s*km/i.exec(t) || /\bO\s*D\s*[O0][^\d]{0,25}(\d{1,3}(?:[. ]\d{3})+|\d{4,7})(?!\d)/i.exec(t);
+    let km = odo ? leggiNumero(odo[1]) : NaN;
+    if (!(km >= 1000 && km <= 2000000)) {
+      const grandi = [...t.matchAll(/(\d{1,3}(?:[. ]\d{3})+|\d{4,7})\s*km\b/gi)].map((m) => leggiNumero(m[1])).filter((v) => v >= 1000 && v <= 2000000);
+      km = grandi.length ? Math.max(...grandi) : NaN;
+    }
     if (km >= 1000 && km <= 2000000) campi.km = km;
     for (const m of t.matchAll(/(\d{1,3})\s*[%‰](?!\s*p\s*w\s*r)/gi)) {
       const v = Number(m[1]);

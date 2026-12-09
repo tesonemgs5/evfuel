@@ -524,7 +524,8 @@ async function leggiPaddle(file, onProgress){
   for(const line of lines){
     words.push(...paroleDaRiga(line.text, line.bbox, line.confidence));
   }
-  return { text: raggruppaRighePaddle(lines).join("\n"), words };
+  // width/height: misure dell'immagine in cui sono i riquadri delle parole (ridotta a 1600 px sul lato lungo)
+  return { text: raggruppaRighePaddle(lines).join("\n"), words, width: image.width, height: image.height };
 }
 
 // motore: "tesseract" | "paddle". onProgress(0-100) opzionale.

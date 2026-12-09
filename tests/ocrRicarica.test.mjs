@@ -130,3 +130,10 @@ test("quadratini: trova le parole dei campi sulla foto del cruscotto", async () 
   const r = trovaCampiNelleParole(parole, { km: 10978, pct_prima: 35 });
   assert.deepEqual(r.map((x) => [x.campo, x.bbox.x0]), [["km", 60], ["pct_prima", 0]]);
 });
+
+test("cruscotto: km anche se ODO è storpiato o manca", async () => {
+  const { estraiSchermata } = await import("../src/ocrRicarica.js");
+  assert.equal(estraiSchermata("Dall'Ultima Ricarica 143.5 km 138 km 0D0 10978 km 35 %", 2026).campi.km, 10978);
+  assert.equal(estraiSchermata("Dall'Ultima Ricarica 143.5 km 138 km 10978km 35 %", 2026).campi.km, 10978);
+  assert.equal(estraiSchermata("Dall'Ultima Ricarica ODO: 10.978 35 %", 2026).campi.km, 10978);
+});

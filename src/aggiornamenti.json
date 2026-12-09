@@ -1,0 +1,12 @@
+[
+  {
+    "n": 1,
+    "titolo": "Aggiornamenti a patch",
+    "data": "9 dicembre 2026",
+    "righe": [
+      "L'app scarica solo la differenza tra la tua versione e quella nuova, invece dell'APK intero.",
+      "In Config → Aggiornamenti app: stato della build, link a Actions e al codice su GitHub.",
+      "Nuova voce «Note da fare» per scrivere i tuoi appunti, salvati sul telefono."
+    ]
+  }
+]

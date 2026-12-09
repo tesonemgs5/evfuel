@@ -22,8 +22,8 @@ const nomiCampi = (campi) => Object.keys(campi).join(", ") || "nessuno";
 // «Compila da foto»: legge una o più foto con l'OCR sul telefono (PaddleOCR, poi Tesseract se serve). Le schermate dell'app dell'auto
 // sono sempre le stesse (vedi estraiSchermata): km totali, % prima, kWh + data. Le foto si sommano finché non premi «Applica».
 // In alternativa: copi il prompt, lo dai a un'AI con la foto e incolli il JSON che risponde.
-const ETICHETTA_SCHERMATA = { km: "km totali", batteria: "% prima", energia: "kWh e data" };
-const fotoCompleta = (tipo, c) => tipo === "km" ? c.km != null : tipo === "batteria" ? c.pct_prima != null : tipo === "energia" ? (c.kwh_eff != null && c.data != null) : false;
+const ETICHETTA_SCHERMATA = { km: "km totali", batteria: "% prima", energia: "kWh e data", cruscotto: "cruscotto: km totali e % prima" };
+const fotoCompleta = (tipo, c) => tipo === "km" ? c.km != null : tipo === "batteria" ? c.pct_prima != null : tipo === "cruscotto" ? (c.km != null && c.pct_prima != null) : tipo === "energia" ? (c.kwh_eff != null && c.data != null) : false;
 
 export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica, fotoIniziali, onFotoUsata }) {
   const [aperto, setAperto] = useState(false);
@@ -42,7 +42,9 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
   const dire = (msg, col) => { if (showToast) showToast(msg, col); };
 
   function mostra(grezzi) {
+    // La % dopo non si legge mai dalle foto: resta quella predefinita nelle Impostazioni.
     const { campi: validi, avvisi: av } = normalizzaCampiRicarica(grezzi);
+    delete validi.pct_dopo;
     setCampi(validi); setAvvisi(av); setFase("pronto");
   }
 
@@ -61,7 +63,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
       const nuoviTesti = [];
       for (const [motore, nome] of MOTORI) {
         // Il secondo motore serve solo se il primo non ha trovato tutto quello che serve.
-        const finito = tipo ? fotoCompleta(tipo, daSchermata) : (generici.kwh_eff && generici.pct_prima && generici.pct_dopo);
+        const finito = tipo ? fotoCompleta(tipo, daSchermata) : (generici.kwh_eff && generici.pct_prima);
         if (motore === "tesseract" && finito) { traccia("OCR", "Tesseract non serve: campi già trovati"); continue; }
         const t0 = performance.now();
         setStato((st) => ({ ...st, [motore]: 0 }));
@@ -138,7 +140,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
               {lette.length > 0 && fase !== "lettura" && <button style={bottone} onClick={azzera}>Azzera</button>}
               <button style={bottone} onClick={() => copiaCosa("log OCR", logOcr() || "(nessun log OCR)")}>📋 Copia log</button>
             </div>
-            <div style={{ marginTop: 6, fontSize: "0.68rem", color: T.text2 }}>Scegli le 3 schermate (anche insieme): km totali, batteria, statistiche. Puoi anche condividerle con EVFuel da Galleria: si apre qui già letto.</div>
+            <div style={{ marginTop: 6, fontSize: "0.68rem", color: T.text2 }}>Scegli le foto (anche insieme): cruscotto, oppure le 3 schermate dell'app: km totali, batteria, statistiche. Puoi anche condividerle con EVFuel da Galleria: si apre qui già letto.</div>
 
             {lette.length > 0 && (
               <div style={{ marginTop: 8, fontSize: "0.72rem", color: T.text2 }}>

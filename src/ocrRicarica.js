@@ -139,6 +139,19 @@ const MESI_RE = "(gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic)";
 // Ritorna { tipo, campi } se il testo è una delle 3 schermate, altrimenti null. `anno` = anno da usare se la schermata non lo dice.
 export function estraiSchermata(testo, anno = new Date().getFullYear()) {
   const t = String(testo || "").replace(/\r/g, "");
+  // Cruscotto dell'auto (foto dello schermo dietro il volante): «Dall'Ultima Ricarica» + ODO. Dà km totali (ODO) e % batteria
+  // (la % grande a sinistra; la «% pwr» a destra non conta). La % dopo non si legge mai da una foto.
+  if (/dall.{0,3}ultima\s*ricarica/i.test(t) || (/\bODO\b/.test(t) && /\bpwr\b/i.test(t))) {
+    const campi = {};
+    const odo = /ODO[^\d]{0,12}(\d{1,3}(?:[. ]\d{3})+|\d{4,7})\s*km/i.exec(t);
+    const km = odo ? leggiNumero(odo[1]) : NaN;
+    if (km >= 1000 && km <= 2000000) campi.km = km;
+    for (const m of t.matchAll(/(\d{1,3})\s*[%‰](?!\s*p\s*w\s*r)/gi)) {
+      const v = Number(m[1]);
+      if (v >= 1 && v <= 100) { campi.pct_prima = v; break; }
+    }
+    return { tipo: "cruscotto", campi };
+  }
   if (/statistiche\s*globali|energia\s*totale/i.test(t)) {
     const campi = {};
     const prima = new RegExp(`(\\d{1,3}(?:[.,]\\d{1,3})?)\\s*${KWH}[\\s\\S]{0,14}?energia\\s*totale`, "i").exec(t);
@@ -244,11 +257,10 @@ export function costruisciPromptRicarica({ luogo = "", prezzo = null } = {}) {
     '  "km": 12345,            // chilometri totali dell\'auto (contachilometri)',
     '  "km_parziali": 123.4,   // km del parziale/trip, se visibile',
     '  "pct_prima": 20,        // % di batteria all\'inizio',
-    '  "pct_dopo": 80,         // % di batteria alla fine',
     '  "kwh_eff": 23.45,       // kWh realmente erogati',
     `  "prezzo_kwh": 0.45     // €/kWh${prezzo ? ` (di solito ${prezzo})` : ""}`,
     "}",
     "Numeri con il punto decimale, senza unità di misura.",
-    "Se le foto sono schermate dell'app dell'auto: «Chilometraggio totale» = km; «Batteria» in % nella scheda del veicolo = pct_prima; in «Statistiche globali» «Energia totale» (kWh) = kwh_eff e la data del giorno indicato nel grafico = data (anno incluso). Lascia null tutto il resto, anche pct_dopo.",
+    "Se le foto sono schermate dell'app dell'auto: «Chilometraggio totale» = km; «Batteria» in % nella scheda del veicolo = pct_prima; in «Statistiche globali» «Energia totale» (kWh) = kwh_eff e la data del giorno indicato nel grafico = data (anno incluso). Se la foto è il cruscotto dell'auto: «ODO» = km e la % grande della batteria = pct_prima. Lascia null tutto il resto, anche \"pct_dopo\" (non va mai compilato).",
   ].join("\n");
 }

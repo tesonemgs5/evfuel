@@ -53,19 +53,106 @@ jobs:
           chmod +x android/gradlew
           python3 aggiorna_versione_e_build.py --auto
 
-      - name: Pubblica su Releases (tiene le ultime 2)
+      - name: Pubblica su Releases e canale patch (tiene le ultime 2)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APK_BUILD_NUM: ${{ github.run_number }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
         run: |
           APK=$(ls release-builds/*/*.apk | tail -1)
           VERSION=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
-          TAG="v${VERSION}-${GITHUB_RUN_NUMBER}"
+          TAG="v${VERSION}-${APK_BUILD_NUM}"
+          CANALE="canale-aggiornamenti"
+          mkdir -p release-artifacts patch-release
           cp "$APK" evfuel.apk
-          gh release create "$TAG" evfuel.apk \
-            --target "$GITHUB_SHA" \
-            --title "EVFuel ${VERSION}#${GITHUB_RUN_NUMBER}" \
-            --notes "Build automatica #${GITHUB_RUN_NUMBER} dal commit ${GITHUB_SHA::7}" \
-            --latest
+          cp "$APK" release-artifacts/evfuel.apk
+          # Canale fisso con l'APK base e le patch: l'app scarica da qui solo la differenza.
+          # E' una pre-release: non diventa mai "l'ultima versione" e la pulizia delle vecchie release lo salta.
+          gh release view "$CANALE" >/dev/null 2>&1 || gh release create "$CANALE" \
+            --title "Canale aggiornamenti (patch)" \
+            --notes "File usati dall'app per aggiornarsi scaricando poco: APK base e patch. Non e' una versione da installare a mano." \
+            --prerelease --latest=false
+          FORCE_FULL=false
+          case "$HEAD_MSG" in *"[completo]"*) FORCE_FULL=true ;; esac
+          if ! python3 tool/apk_patch.py plan \
+              --repo "${GH_REPO}" --tag "$CANALE" \
+              --new release-artifacts/evfuel.apk --build "${APK_BUILD_NUM}" \
+              --out patch-release --slim true --force-full "$FORCE_FULL"; then
+            rm -f patch-release/patches.json patch-release/patch-*.dpat
+            echo '{"full": true, "patch": null, "delete": [], "reason": "calcolo delle patch non riuscito"}' > patch-release/decision.json
+          fi
+          IS_FULL=$(jq -r .full patch-release/decision.json)
+          if [ -f patch-release/patches.json ]; then
+            # Prima la base (se nuova), poi l'elenco: l'elenco non punta mai a una base assente.
+            if [ "$IS_FULL" = "true" ]; then
+              gh release upload "$CANALE" release-artifacts/evfuel.apk --clobber
+            fi
+            UPLOAD=(patch-release/patches.json)
+            for F in patch-release/patch-*.dpat; do
+              if [ -f "$F" ]; then UPLOAD+=("$F"); fi
+            done
+            gh release upload "$CANALE" "${UPLOAD[@]}" --clobber
+            for NOME in $(jq -r '.delete[]' patch-release/decision.json); do
+              gh release delete-asset "$CANALE" "$NOME" --yes || true
+            done
+          fi
+          APK_BYTES=$(stat -c%s release-artifacts/evfuel.apk)
+          if [ "$IS_FULL" = "true" ]; then
+            KIND=full
+            MOTIVO=$(jq -r '.reason // "serve l'"'"'APK intero"' patch-release/decision.json | sed \
+              -e "s/nessuna base precedente/non c'e' una versione precedente da cui partire/" \
+              -e "s/patch troppo grande/la patch sarebbe troppo grande/" \
+              -e "s/richiesto con \[completo\]/e' stato richiesto l'APK completo/" \
+              -e "s/catena di patch troppo lunga/la catena di patch e' troppo lunga/")
+            KIND_LINE="Aggiornamento: completo, circa $(( (APK_BYTES + 1048575) / 1048576 )) MB, perche' ${MOTIVO}"
+          else
+            KIND=patch
+            PATCH_FILE=$(jq -r .patch patch-release/decision.json)
+            PATCH_BYTES=$(stat -c%s "patch-release/$PATCH_FILE")
+            KIND_LINE="Aggiornamento: patch, circa $(( (PATCH_BYTES + 1048575) / 1048576 )) MB"
+          fi
+          # Novita' mostrate nel pop-up: voci di src/aggiornamenti.json piu' nuove di quelle gia' nell'ultima release.
+          PREV_BODY=$(gh release view --json body --jq .body 2>/dev/null || true)
+          PREV_N=$(printf '%s' "$PREV_BODY" | sed -n 's/.*<!-- agg:\([0-9][0-9]*\) -->.*/\1/p' | head -1)
+          PREV_N=${PREV_N:-0}
+          MAX_N=$(jq 'map(.n) | max // 0' src/aggiornamenti.json)
+          NOTE=$(jq -r --argjson p "$PREV_N" '
+            (if $p == 0 then .[:3] else [ .[] | select(.n > $p) ] end)
+            | (if length == 0 then .[:0] else . end)
+            | .[] | "• \(.titolo)\n" + ((.righe // []) | map("   – " + .) | join("\n")) + "\n"
+          ' src/aggiornamenti.json)
+          if [ -z "$(printf '%s' "$NOTE" | tr -d '[:space:]')" ]; then
+            SUBJECT=$(printf '%s' "$HEAD_MSG" | head -n 1 | sed -E 's/^[0-9.]+#[0-9]+[[:space:]]*[—-][[:space:]]*//')
+            NOTE="• ${SUBJECT:-Miglioramenti e correzioni}"
+          fi
+          # Novita' di ogni build nel canale (note.json): l'app mostra anche quelle delle build saltate.
+          printf '%s' "$NOTE" > note-testo.txt
+          SEMINA=""
+          gh release download "$CANALE" --pattern note.json --output note.json --clobber 2>/dev/null || { rm -f note.json; SEMINA="--semina"; }
+          if python3 tool/note_build.py --file note.json --build "${APK_BUILD_NUM}" --note-file note-testo.txt $SEMINA; then
+            gh release upload "$CANALE" note.json --clobber || echo "::warning::note.json non caricato"
+          else
+            echo "::warning::note.json non aggiornato"
+          fi
+          BODY=$(printf '%s\n\n%s\n<!-- update-kind:%s -->\n<!-- agg:%s -->\n<!-- app-build:%s -->\n<!-- commit:%s -->' \
+            "$NOTE" "$KIND_LINE" "$KIND" "$MAX_N" "$APK_BUILD_NUM" "${GITHUB_SHA::7}")
+          for TENTATIVO in 1 2 3; do
+            gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+            if gh release create "$TAG" evfuel.apk \
+              --target "$GITHUB_SHA" \
+              --title "EVFuel ${VERSION}#${APK_BUILD_NUM}" \
+              --notes "$BODY" \
+              --latest; then
+              break
+            fi
+            if [ "$TENTATIVO" = 3 ]; then
+              echo "Pubblicazione release fallita dopo 3 tentativi"
+              exit 1
+            fi
+            echo "Pubblicazione fallita (tentativo $TENTATIVO/3), riprovo tra 15 secondi"
+            sleep 15
+          done
           gh release list --limit 100 --json tagName,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[2:] | .[].tagName' \
+            --jq "map(select(.tagName != \"${CANALE}\")) | sort_by(.createdAt) | reverse | .[2:] | .[].tagName" \
           | while read -r OLD; do gh release delete "$OLD" --yes --cleanup-tag; done

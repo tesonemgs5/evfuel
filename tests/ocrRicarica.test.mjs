@@ -110,3 +110,12 @@ test("estraiDaTesto: schermata nota usa solo le sue regole, altrimenti la lettur
   assert.equal(g.schermata, null);
   assert.equal(g.campi.kwh_eff, 23.45);
 });
+
+test("cruscotto: km dall'ODO e % batteria grande, senza % pwr né % dopo", async () => {
+  const { estraiSchermata, estraiDaTesto } = await import("../src/ocrRicarica.js");
+  const testo = "READY P NORMAL 35 % 138 km Dall'Ultima Ricarica 06:01 h:min 143.5 km 23 km/h 17.1 kWh/100km ODO 10978 km Lunga Pressione Ripristina 0 % pwr";
+  const r = estraiSchermata(testo, 2026);
+  assert.equal(r.tipo, "cruscotto");
+  assert.deepEqual(r.campi, { km: 10978, pct_prima: 35 });
+  assert.equal(estraiDaTesto(testo, 2026).campi.pct_dopo, undefined);
+});

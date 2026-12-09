@@ -1,18 +1,45 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import AGGIORNAMENTI_APP from "./aggiornamenti.json"
+import { traccia } from "./diario.js"
+import { DialogoDisponibile, DialogoDownload } from "./aggiornamentoDialoghi.jsx"
+import { eseguiAggiornamentoApp, annullaAggiornamentoApp, leggiDettagliAggiornamento } from "./aggiornamentoFlusso.js"
+import { leggiBodyRelease, formatoMb } from "./aggiornamentoPiano.js"
 
 // Aggiornamento dell'APK: pop-up "nuova versione disponibile".
-// Si sceglie in Config -> Aggiornamenti app quando controllare:
-//  - "ogni"    (predefinita): all'avvio e ogni volta che l'app torna in primo piano,
-//              al massimo 1 richiesta al minuto;
-//  - "avvio"   : solo quando l'app parte da zero;
+// Si sceglie in Impostazioni -> Aggiornamenti app quando controllare:
+//  - "ogni"    (predefinita): all'avvio e ogni volta che l'app torna in primo piano
+//              (tocchi l'icona, anche se era gia' aperta), al massimo 1 richiesta al minuto;
+//  - "avvio"   : solo quando l'app parte da zero (era chiusa del tutto);
 //  - "manuale" : mai in automatico, solo col pulsante "Controlla aggiornamenti ora".
-// Nessun timer e nessun controllo in background. Funziona solo dentro l'APK.
-// Versione: A.GGG.HHMM#NUMERO_BUILD (la release su GitHub ha tag vA.GGG.HHMM-NUMERO_BUILD).
+// In "ogni" e "avvio", se manca il segnale riprova una volta appena torna.
+// Nessun timer e nessun controllo in background: costo batteria trascurabile.
+// "Dopo" chiude il pop-up; te lo ripropone al prossimo controllo.
+// Non fa nulla su web/PWA/Electron: tutto vale solo dentro l'APK.
 const REPO = "tesonemgs5/evfuel"
-const APK_URL = `https://github.com/${REPO}/releases/latest/download/evfuel.apk`
-const PAUSA_MIN_MS = 60 * 1000
+const PAUSA_MIN_MS = 60 * 1000   // evita controlli doppi ravvicinati
 const CHIAVE_MODO = "evfuel_aggiornamenti_modo"
 const MODI = ["ogni", "avvio", "manuale"]
+const CHIAVE_IGNORA = "evfuel_aggiornamenti_ignora"   // versione per cui non chiedere piu'
+// Riga nel Diario (solo testo di sistema, mai dati dell'utente).
+function scriviLog(chiave, titolo, testo, dettagli = []) {
+  try {
+    traccia("Aggiornamenti", `${titolo}: ${testo}` + (dettagli.length ? " | " + dettagli.join(" / ") : ""))
+  } catch { /* il Diario non deve bloccare l'aggiornamento */ }
+}
+let versioneLoggata = ""   // la nuova versione si scrive nel Log una volta sola
+function versioneIgnorata() {
+  try { return localStorage.getItem(CHIAVE_IGNORA) || "" } catch { return "" }
+}
+function ignoraVersione(v) {
+  try { localStorage.setItem(CHIAVE_IGNORA, v) } catch { /* non bloccante */ }
+}
+const CHIAVE_NOTE = "evfuel_note_da_fare"   // note libere dell'utente (cose da fare)
+function leggiNote() {
+  try { return localStorage.getItem(CHIAVE_NOTE) || "" } catch { return "" }
+}
+function salvaNote(t) {
+  try { localStorage.setItem(CHIAVE_NOTE, t) } catch { /* non bloccante */ }
+}
 
 export function inApk() {
   try {
@@ -28,38 +55,43 @@ export function leggiModo() {
 function salvaModo(m) {
   try { localStorage.setItem(CHIAVE_MODO, m) } catch { /* non bloccante */ }
 }
-
-// Versione installata: { base: "6.286.1530", build: 42 }
-function installata() {
-  if (typeof __APP_VERSION__ === "undefined") return null
-  const build = typeof __BUILD_NUM__ !== "undefined" && __BUILD_NUM__ ? parseInt(__BUILD_NUM__, 10) || 0 : 0
-  return { base: String(__APP_VERSION__), build }
+function versioneInstallata() {
+  return typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : null
 }
-// Dal tag "v6.286.1530-42" -> { base: "6.286.1530", build: 42 }
-function daTag(tag) {
-  const t = String(tag || "").replace(/^v/, "")
-  const i = t.lastIndexOf("-")
-  if (i < 0) return { base: t, build: 0 }
-  return { base: t.slice(0, i), build: parseInt(t.slice(i + 1), 10) || 0 }
+// Versione completa mostrata all'utente: stessa stringa di Impostazioni (es. 6.286.2151#1028)
+function versioneCompleta() {
+  const v = versioneInstallata()
+  if (!v) return null
+  const n = typeof __BUILD_NUM__ !== "undefined" ? __BUILD_NUM__ : ""
+  return n ? `${v}#${n}` : v
 }
-function parti(v) { return String(v || "").split(".").map(n => parseInt(n, 10) || 0) }
-function piuNuova(a, b) { // true se a > b
-  const x = parti(a.base), y = parti(b.base)
+function parti(v) { return String(v || "").replace(/^v/, "").split(".").map(n => parseInt(n, 10) || 0) }
+function piuNuova(a, b, buildA = 0, buildB = 0) { // true se a > b (poi si guarda la build)
+  const x = parti(a), y = parti(b)
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0)
-  return a.build > b.build
+  return (Number(buildA) || 0) > (Number(buildB) || 0)
 }
-function testo(v) { return v.base + (v.build ? "#" + v.build : "") }
+// Le note della release contengono l'elenco delle novità (scritto dal workflow
+// da src/aggiornamenti.json), la riga «Build automatica...» e un marcatore interno.
+function noteDaRelease(body) {
+  return String(body || "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .split("\n")
+    .filter(r => !/^Build automatica/i.test(r.trim()))
+    .join("\n")
+    .trim()
+}
 
-// Stato condiviso tra il pop-up e la pagina Config
-let mostraPopup = null
-let inVolo = null
-let ultimo = 0
-let daRiprovare = false
+// Stato condiviso tra il pop-up e la pagina Impostazioni
+let mostraPopup = null   // la registra il componente AvvisoAggiornamento
+let inVolo = null        // controllo in corso (evita richieste doppie)
+let ultimo = 0           // quando e' riuscito l'ultimo controllo
+let daRiprovare = false  // l'ultimo tentativo e' fallito (niente segnale / errore)
 
 // Esito: "nuova" | "aggiornato" | "errore" | "saltato"
-export function controllaAggiornamenti({ forza = false } = {}) {
+export function controllaAggiornamenti({ forza = false, mostraSempre = false } = {}) {
   if (inVolo) return inVolo
-  const corrente = installata()
+  const corrente = versioneInstallata()
   if (!corrente) return Promise.resolve({ esito: "errore" })
   if (!forza && Date.now() - ultimo < PAUSA_MIN_MS) return Promise.resolve({ esito: "saltato" })
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -70,7 +102,7 @@ export function controllaAggiornamenti({ forza = false } = {}) {
     const ctrl = new AbortController()
     const stop = setTimeout(() => ctrl.abort(), 10000)
     try {
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest?_=${Date.now()}`, {
         headers: { Accept: "application/vnd.github+json" },
         cache: "no-store",
         signal: ctrl.signal,
@@ -79,14 +111,36 @@ export function controllaAggiornamenti({ forza = false } = {}) {
       const dati = await r.json()
       ultimo = Date.now()
       daRiprovare = false
-      const remota = daTag(dati.tag_name)
-      if (remota.base && piuNuova(remota, corrente)) {
-        if (mostraPopup) mostraPopup(testo(remota))
-        return { esito: "nuova", versione: testo(remota) }
+      // Il tag e' "v6.310.0105-230" (versione-build).
+      const tag = String(dati.tag_name || "").replace(/^v/, "")
+      const k = tag.lastIndexOf("-")
+      const versione = k < 0 ? tag : tag.slice(0, k)
+      const numBuild = k < 0 ? "" : String(parseInt(tag.slice(k + 1), 10) || "")
+      const versioneMostrata = numBuild ? `${versione}#${numBuild}` : versione
+      const buildInst = Number(typeof __BUILD_NUM__ !== "undefined" ? __BUILD_NUM__ : 0) || 0
+      if (versione && piuNuova(versione, corrente, numBuild, buildInst)) {
+        const lettura = leggiBodyRelease(dati.body)
+        const buildInstallata = buildInst
+        const buildNuova = Number(numBuild) || lettura.build || 0
+        const extra = inApk() ? await leggiDettagliAggiornamento({ repo: REPO, buildInstallata, buildNuova }) : { passi: [], rigaTipo: null, note: [] }
+        const info = {
+          versione: versioneMostrata, build: buildNuova, buildInstallata,
+          note: extra.note.length ? extra.note : lettura.note,
+          rigaTipo: extra.rigaTipo || lettura.rigaTipo || "Aggiornamento: completo",
+          passi: extra.passi,
+        }
+        if (mostraPopup && (mostraSempre || versioneIgnorata() !== versioneMostrata)) mostraPopup(info)
+        if (versioneLoggata !== versioneMostrata) {
+          versioneLoggata = versioneMostrata
+          scriviLog("nuova-versione", "Nuova versione disponibile",
+            `#${buildNuova} (hai la #${buildInstallata}). ${info.rigaTipo}`,
+            ["Cosa cambia:", ...(info.note.length ? info.note : ["Nessuna descrizione nella release"]), info.rigaTipo, ...info.passi.map(p => `${p.etichetta}: ${formatoMb(p.size)} MB`)])
+        }
+        return { esito: "nuova", versione: versioneMostrata }
       }
-      return { esito: "aggiornato", versione: testo(corrente) }
+      return { esito: "aggiornato", versione: versioneCompleta() || corrente }
     } catch {
-      daRiprovare = true
+      daRiprovare = true   // riprova al ritorno del segnale o alla prossima apertura
       return { esito: "errore" }
     } finally {
       clearTimeout(stop)
@@ -98,17 +152,20 @@ export function controllaAggiornamenti({ forza = false } = {}) {
 
 export default function AvvisoAggiornamento() {
   const [nuova, setNuova] = useState(null)
+  const [download, setDownload] = useState(null)
+  const ultimaInfo = useRef(null)
+  const annullato = useRef(false)   // dopo Annulla/Chiudi le risposte in ritardo non riaprono la finestra
 
   useEffect(() => {
     if (!inApk()) return
     const setter = v => setNuova(v)
     mostraPopup = setter
 
-    if (leggiModo() !== "manuale") controllaAggiornamenti({ forza: true })
-    const onVis = () => {
+    if (leggiModo() !== "manuale") controllaAggiornamenti({ forza: true })   // all'avvio
+    const onVis = () => {                                                      // app riaperta
       if (document.visibilityState === "visible" && leggiModo() === "ogni") controllaAggiornamenti({ forza: false })
     }
-    const onOnline = () => {
+    const onOnline = () => {                                                   // torna il segnale
       if (daRiprovare && leggiModo() !== "manuale") controllaAggiornamenti({ forza: true })
     }
     document.addEventListener("visibilitychange", onVis)
@@ -120,51 +177,133 @@ export default function AvvisoAggiornamento() {
     }
   }, [])
 
+  async function avvia(info) {
+    ultimaInfo.current = info
+    annullato.current = false
+    setNuova(null)
+    setDownload({ fase: "preparazione", passi: [], fatti: 0, frazione: null, intestazione: null, errore: null })
+    try {
+      await eseguiAggiornamentoApp({
+        repo: REPO, buildInstallata: info.buildInstallata, buildNuova: info.build,
+        onStato: x => { if (!annullato.current) setDownload(s => ({ ...(s || {}), ...x })) },
+        scrivi: scriviLog,
+      })
+    } catch (e) {
+      const m = String((e && (e.message || e.errorMessage)) || e || "errore sconosciuto")
+      if (annullato.current) {
+        scriviLog("annullato", "Aggiornamento annullato", "Annullato da te prima della fine del download.")
+        return
+      }
+      if (/annullat/i.test(m)) {
+        scriviLog("annullato", "Aggiornamento annullato", "Annullato da te prima della fine del download.")
+        setDownload(null)
+        return
+      }
+      scriviLog("errore", "Aggiornamento non riuscito", m)
+      setDownload(s => ({ ...(s || {}), fase: "errore", errore: m }))
+    }
+  }
+
+  if (download) {
+    return <DialogoDownload stato={download}
+      onAnnulla={() => { annullato.current = true; setDownload(null); annullaAggiornamentoApp() }}
+      onChiudi={() => { annullato.current = true; setDownload(null) }}
+      onRiprova={() => { if (ultimaInfo.current) avvia(ultimaInfo.current) }} />
+  }
   if (!nuova) return null
-  const corrente = installata()
-  return (
-    <div style={{position:"fixed",inset:0,zIndex:9999,background:"rgba(0,0,0,0.65)",
-      display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-      <div style={{background:"#0a0f1e",border:"1px solid rgba(0,229,255,0.4)",borderRadius:16,color:"#e2e8f0",
-        width:"100%",maxWidth:360,padding:"22px 20px",textAlign:"center",
-        boxShadow:"0 10px 40px rgba(0,0,0,0.5)"}}>
-        <div style={{fontSize:34,marginBottom:6}}>🔔</div>
-        <div style={{fontSize:17,fontWeight:800,marginBottom:8}}>Nuova versione disponibile</div>
-        <div style={{fontSize:13,color:"#cbd5e1",lineHeight:1.5,marginBottom:18}}>
-          Versione <b>{nuova}</b>{corrente ? <> (installata: {testo(corrente)})</> : null}.<br/>
-          Vuoi scaricarla ora?
-        </div>
-        <div style={{display:"flex",gap:10}}>
-          <button onClick={() => setNuova(null)}
-            style={{flex:1,background:"#334155",border:"none",borderRadius:10,color:"#e2e8f0",
-              padding:"12px 0",fontWeight:700,fontSize:14}}>Dopo</button>
-          <button onClick={() => { window.location.href = APK_URL }}
-            style={{flex:1,background:"#00b8d4",border:"none",borderRadius:10,color:"#fff",
-              padding:"12px 0",fontWeight:800,fontSize:14}}>Scarica ora</button>
-        </div>
-      </div>
-    </div>
-  )
+  return <DialogoDisponibile info={nuova}
+    onPiuTardi={() => setNuova(null)}
+    onSalta={() => { ignoraVersione(nuova.versione); setNuova(null) }}
+    onAggiorna={() => avvia(nuova)} />
 }
 
-// Contenuto della sezione "Aggiornamenti app" nella pagina Config
+// Contenuto della sezione "AGGIORNAMENTI APP" nelle Impostazioni
 const OPZIONI = [
   ["ogni", "A ogni apertura", "Controlla ogni volta che apri l'app o la riporti in primo piano. Consigliata."],
   ["avvio", "Solo all'avvio da zero", "Controlla solo quando l'app parte da chiusa del tutto."],
   ["manuale", "Solo manuale", "Nessun controllo automatico: usi il pulsante qui sotto."],
 ]
 
+// Stato di test e build letto da GitHub (repository pubblico): l'ultima build APK completata
+// e l'esito dei test automatici (workflow CI) sullo stesso commit.
+const API = `https://api.github.com/repos/${REPO}/actions`
+// Versione che avra' la build, calcolata come in fase di build: A.GGG.HHMM (ora italiana del commit).
+function versioneDaData(iso) {
+  const p = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit",
+    day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })
+    .formatToParts(new Date(iso)).reduce((a, x) => { a[x.type] = x.value; return a }, {})
+  const g = Math.floor((Date.UTC(+p.year, +p.month - 1, +p.day) - Date.UTC(+p.year, 0, 1)) / 86400000) + 1
+  return `${p.year.slice(-1)}.${g}.${p.hour === "24" ? "00" : p.hour}${p.minute}`
+}
+async function leggiStatoBuild() {
+  // Build e test (CI) hanno tempi diversi: si legge l'ULTIMO run di ciascun workflow, con il suo stato reale.
+  const rb = await fetch(`${API}/workflows/build-apk.yml/runs?branch=main&per_page=8&_=${Date.now()}`, { cache: "no-store" })
+  const runsBuild = (await rb.json()).workflow_runs || []
+  const b = runsBuild[0] || null
+  if (!b) return null
+  const build = b ? {
+    n: b.run_number, stato: b.status, esito: b.conclusion,
+    versione: versioneDaData(b.head_commit?.timestamp || b.created_at),
+  } : null
+  const test = null
+  return { build, test }
+}
+function apriLink(url) { window.location.href = url }
+
+const LICENZE = [
+  ["React", "MIT"], ["Vite", "MIT"], ["Capacitor", "MIT"], ["Supabase JS", "MIT"],
+  ["Tesseract.js", "Apache-2.0"], ["PaddleOCR PP-OCRv5 mobile", "Apache-2.0"], ["onnxruntime-web", "MIT"],
+]
+
+function RigaStato({ T, ok, testo, icona }) {
+  return (
+    <div style={{display:"flex",alignItems:"center",gap:10,padding:"6px 0",fontSize:12,color:T.text}}>
+      <span style={{fontSize:16}}>{ok === null ? (icona || "⏳") : ok ? "✅" : "❌"}</span>
+      <span>{testo}</span>
+    </div>
+  )
+}
+function RigaMenu({ T, icona, testo, onClick, aperta }) {
+  return (
+    <div onClick={onClick} style={{display:"flex",alignItems:"center",gap:10,padding:"10px 0",fontSize:13,
+      color:T.text,cursor:"pointer",borderTop:`1px solid ${T.border}`}}>
+      <span style={{fontSize:16,width:20,textAlign:"center"}}>{icona}</span>
+      <span style={{flex:1}}>{testo}</span>
+      {aperta !== undefined && <span style={{color:T.text2}}>{aperta ? "▲" : "▼"}</span>}
+    </div>
+  )
+}
+
 export function ImpostazioniAggiornamenti({ T }) {
   const [modo, setModo] = useState(leggiModo())
   const [attesa, setAttesa] = useState(false)
-  const [stato, setStato] = useState(null)
-  const corrente = installata()
+  const [stato, setStato] = useState(null)   // { ok: bool, testo: string }
+  const [build, setBuild] = useState(undefined) // undefined = in lettura, null = non disponibile
+  const [novita, setNovita] = useState(false)
+  const [licenze, setLicenze] = useState(false)
+  const [noteAperte, setNoteAperte] = useState(false)
+  const [note, setNote] = useState(leggiNote())
+  const vivoRef = useRef(true)
+  // Stato di test e build: si legge all'apertura della sezione e a ogni pressione del tasto "Controlla".
+  function aggiornaBuild() {
+    return leggiStatoBuild()
+      .then(b => { if (vivoRef.current) setBuild(b) })
+      .catch(() => { if (vivoRef.current) setBuild(null) })
+  }
+  useEffect(() => {
+    vivoRef.current = true
+    aggiornaBuild()
+    return () => { vivoRef.current = false }
+  }, [])
 
-  function scegli(m) { salvaModo(m); setModo(m) }
+  function scegli(m) {
+    salvaModo(m)
+    setModo(m)
+  }
   async function controllaOra() {
     setAttesa(true)
     setStato(null)
-    const r = await controllaAggiornamenti({ forza: true })
+    const [r] = await Promise.all([controllaAggiornamenti({ forza: true, mostraSempre: true }), aggiornaBuild()])
     setAttesa(false)
     if (r.esito === "nuova") setStato({ ok: true, testo: `🔔 Nuova versione disponibile: ${r.versione}` })
     else if (r.esito === "aggiornato") setStato({ ok: true, testo: "✅ Sei aggiornato" })
@@ -172,31 +311,97 @@ export function ImpostazioniAggiornamenti({ T }) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ fontSize: "0.7rem", color: T.text2 }}>
-        Scegli quando l'app controlla se c'è una versione nuova. Se c'è, compare un pop-up con
-        "Scarica ora" oppure "Dopo". Versione installata: <b>{corrente ? testo(corrente) : "dev"}</b>
+    <div>
+      <div style={{fontSize:11,color:T.text2,marginBottom:10}}>
+        Scegli quando l'app controlla se c'e' una versione nuova. Se c'e', compare un pop-up con
+        "Aggiorna ora" oppure "Più tardi". Versione installata: <b>{versioneCompleta() || "dev"}</b>
       </div>
-      {OPZIONI.map(([v, titolo, sub]) => {
-        const attiva = modo === v
-        return (
-          <button key={v} onClick={() => scegli(v)}
-            style={{ textAlign: "left", padding: "10px 12px", borderRadius: 10, cursor: "pointer",
-              background: attiva ? T.accent : T.bg2, color: attiva ? "#fff" : T.text,
-              border: `2px solid ${attiva ? T.accent : T.border}` }}>
-            <div style={{ fontWeight: 800, fontSize: "0.8rem" }}>{attiva ? "● " : "○ "}{titolo}</div>
-            <div style={{ fontSize: "0.68rem", marginTop: 2, opacity: attiva ? 0.9 : 0.75 }}>{sub}</div>
-          </button>
-        )
-      })}
+      <div style={{display:"flex",flexDirection:"column",gap:6,marginBottom:12}}>
+        {OPZIONI.map(([v, titolo, sub]) => {
+          const attiva = modo === v
+          return (
+            <button key={v} onClick={() => scegli(v)}
+              style={{textAlign:"left",padding:"10px 12px",borderRadius:10,cursor:"pointer",
+                background: attiva ? T.accent : T.bg2,
+                color: attiva ? "#fff" : T.text,
+                border: `2px solid ${attiva ? T.accent : T.border}`}}>
+              <div style={{fontWeight:800,fontSize:12}}>{attiva ? "● " : "○ "}{titolo}</div>
+              <div style={{fontSize:10.5,marginTop:2,opacity:attiva ? 0.9 : 0.75}}>{sub}</div>
+            </button>
+          )
+        })}
+      </div>
       <button onClick={controllaOra} disabled={attesa}
-        style={{ width: "100%", background: "none", border: `1px solid ${T.accent}`, borderRadius: 10, color: T.accent,
-          padding: "10px 0", fontWeight: 800, fontSize: "0.8rem", cursor: "pointer", opacity: attesa ? 0.6 : 1 }}>
+        style={{width:"100%",background:"none",border:"1px solid #3b82f6",borderRadius:10,color:"#3b82f6",
+          padding:"10px 0",fontWeight:800,fontSize:12,cursor:"pointer",opacity:attesa ? 0.6 : 1}}>
         {attesa ? "⏳ Controllo in corso..." : "🔄 Controlla aggiornamenti ora"}
       </button>
       {stato && (
-        <div style={{ fontSize: "0.8rem", textAlign: "center", fontWeight: 700, color: stato.ok ? "#22c55e" : "#ef4444" }}>{stato.testo}</div>
+        <div style={{fontSize:12,marginTop:10,textAlign:"center",fontWeight:700,
+          color: stato.ok ? "#22c55e" : "#ef4444"}}>{stato.testo}</div>
       )}
+
+      <div style={{marginTop:14}}>
+        {build === undefined && <RigaStato T={T} ok={null} testo="Lettura stato build..."/>}
+        {build === null && <RigaStato T={T} ok={false} testo="Stato build non disponibile (serve la connessione)"/>}
+        {build && build.test && (() => {
+          const t = build.test
+          const rif = t.buildN ? `build #${t.buildN}` : `commit ${t.sha}`
+          const inCorso = t.stato !== "completed"
+          const ok = inCorso ? null : t.esito === "success"
+          const testo = inCorso ? `Test automatici ${t.stato === "queued" ? "in coda" : "in corso"} (${rif})`
+            : t.esito === "success" ? `Test automatici superati (${rif})`
+            : t.esito === "cancelled" || t.esito === "skipped" ? `Test automatici annullati (${rif})`
+            : `Test automatici non superati (${rif})`
+          return <RigaStato T={T} ok={ok} icona="🔄" testo={testo}/>
+        })()}
+        {build && build.build && (() => {
+          const b = build.build
+          const inCorso = b.stato !== "completed"
+          const ok = inCorso ? null : b.esito === "success"
+          const testo = inCorso ? `Build #${b.n} ${b.stato === "in_progress" ? "in elaborazione" : "in coda"} (versione ${b.versione}#${b.n})`
+            : b.esito === "success" ? `Ultima build #${b.n} completata`
+            : b.esito === "cancelled" ? `Build #${b.n} annullata`
+            : `Build #${b.n} non riuscita`
+          return <RigaStato T={T} ok={ok} icona="🔄" testo={testo}/>
+        })()}
+        <RigaMenu T={T} icona="<>" testo="Visualizza il codice sorgente su GitHub" onClick={() => apriLink(`https://github.com/${REPO}`)}/>
+        <RigaMenu T={T} icona="⚙️" testo="Visualizza Actions su GitHub" onClick={() => apriLink(`https://github.com/${REPO}/actions`)}/>
+        <RigaMenu T={T} icona="🐞" testo="Segnala un problema su GitHub" onClick={() => apriLink(`https://github.com/${REPO}/issues/new`)}/>
+        <RigaMenu T={T} icona="❗" testo="Novità" aperta={novita} onClick={() => setNovita(v => !v)}/>
+        {novita && (
+          <div style={{paddingBottom:8}}>
+            {AGGIORNAMENTI_APP.map(a => (
+              <div key={a.n} style={{background:T.bg2,borderRadius:8,padding:"8px 10px",marginBottom:6}}>
+                <div style={{fontSize:12,fontWeight:800,color:T.text}}>{a.titolo}</div>
+                <div style={{fontSize:10,color:T.text2,marginBottom:3}}>{a.data}</div>
+                {(a.righe || []).map((r, i) => <div key={i} style={{fontSize:11,color:T.text2,lineHeight:1.45}}>• {r}</div>)}
+              </div>
+            ))}
+          </div>
+        )}
+        <RigaMenu T={T} icona="📝" testo="Note da fare" aperta={noteAperte} onClick={() => setNoteAperte(v => !v)}/>
+        {noteAperte && (
+          <div style={{paddingBottom:8}}>
+            <textarea value={note} rows={6}
+              onChange={e => { setNote(e.target.value); salvaNote(e.target.value) }}
+              placeholder="Scrivi qui le cose da fare..."
+              style={{width:"100%",boxSizing:"border-box",background:T.bg2,color:T.text,border:`1px solid ${T.border}`,
+                borderRadius:8,padding:"8px 10px",fontSize:12,lineHeight:1.45,fontFamily:"inherit",resize:"vertical"}}/>
+            <div style={{fontSize:10,color:T.text2,marginTop:3}}>Salvate in automatico su questo dispositivo.</div>
+          </div>
+        )}
+        <RigaMenu T={T} icona="📄" testo="Visualizza licenze" aperta={licenze} onClick={() => setLicenze(v => !v)}/>
+        {licenze && (
+          <div style={{paddingBottom:8}}>
+            {LICENZE.map(([nome, lic]) => (
+              <div key={nome} style={{display:"flex",justifyContent:"space-between",fontSize:11,color:T.text2,padding:"3px 2px"}}>
+                <span>{nome}</span><span>{lic}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

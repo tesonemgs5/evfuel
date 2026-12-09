@@ -43,7 +43,7 @@ export const FILTRI_DIARIO = [
 ];
 const MAPPA_CATEGORIE = {
   "Allarme": "allarmi", "Errore": "errori", "Supabase": "supabase", "Connessione": "rete",
-  "OCR": "ocr", "Tocco": "tocchi", "Pagina": "pagine", "Ciclo di vita": "ciclo",
+  "OCR": "ocr", "Tocco": "tocchi", "Pagina": "pagine", "Ciclo di vita": "ciclo", "Aggiornamenti": "ciclo",
 };
 export function categoriaVoce(v) { return MAPPA_CATEGORIE[v?.categoria] || "errori"; }
 export function voceInFiltro(v, filtro) {

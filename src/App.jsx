@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { createClient } from "@supabase/supabase-js";
 import { Capacitor } from '@capacitor/core';
-import { widgetDisponibile, inviaAlWidget, preparaDatiWidget } from './widget';
+import { widgetDisponibile, inviaAlWidget, preparaDatiWidget, ascoltaFotoCondivisa } from './widget';
 import { ImpostazioniAggiornamenti, inApk } from './aggiornamenti';
 import SezioneStatistiche from './statistiche';
 import { avviaDiario, traccia } from './diario';
@@ -107,7 +107,7 @@ const SHEETS_URL = "https://script.google.com/macros/s/AKfycbwE6U_h_lUBuNOOGedHx
 const MESI_NOMI = ['GENNAIO','FEBBRAIO','MARZO','APRILE','MAGGIO','GIUGNO','LUGLIO','AGOSTO','SETTEMBRE','OTTOBRE','NOVEMBRE','DICEMBRE'];
 const MESI_BREVI = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
 
-const DEFAULT_SETTINGS = { batteria: 64, prezzo: 0.20, luogo: 'CASA', targa: 'MGS5', p1a: 20, p1b: 30, p2a: 80, p2b: 100 };
+const DEFAULT_SETTINGS = { batteria: 64, prezzo: 0.20, luogo: 'CASA', targa: 'MGS5', p1a: 20, p1b: 30, p2a: 80, p2b: 100, pctDopo: 80 };
 
 const THEMES = {
   dark: {
@@ -732,7 +732,7 @@ function VerificaConsumo({ ricariche, settings, T }) {
   );
 }
 
-function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToast, theme }) {
+function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToast, theme, fotoCondivisa, onFotoUsata }) {
   const T = theme || S;
   const ex = editIdx !== null ? ricariche[editIdx] : null;
   const [fData,   setFData]   = useState(ex ? ex.data : today());
@@ -740,7 +740,7 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
   const [fKm,     setFKm]     = useState(ex && ex.km !== null ? toInputStr(ex.km, true) : '');
   const [fKmParz, setFKmParz] = useState(ex && ex.kmParziali !== null ? toInputStr(ex.kmParziali, true) : '');
   const [fPrima,  setFPrima]  = useState(ex ? toInputStr(ex.pctPrima > 1 ? ex.pctPrima : ex.pctPrima * 100) : '');
-  const [fDopo,   setFDopo]   = useState(ex ? toInputStr(ex.pctDopo > 1 ? ex.pctDopo : ex.pctDopo * 100) : '');
+  const [fDopo,   setFDopo]   = useState(ex ? toInputStr(ex.pctDopo > 1 ? ex.pctDopo : ex.pctDopo * 100) : toInputStr(settings.pctDopo != null ? settings.pctDopo : 80));
   const [fKwh,    setFKwh]    = useState(ex && ex.kwhEff !== null && ex.kwhEff !== undefined ? toInputStr(ex.kwhEff) : '');
   const [fPrezzo, setFPrezzo] = useState(ex ? toInputStr(ex.prezzoKwh) : toInputStr(settings.prezzo));
 
@@ -803,7 +803,7 @@ function FormRicarica({ settings, ricariche, editIdx, onSave, onCancel, showToas
       <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.12em', color: T.text2, marginBottom: 12 }}>
         {editIdx !== null ? '✏️ Modifica Ricarica' : 'Nuova Ricarica'}
       </div>
-      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} />}
+      {editIdx === null && <CompilaDaFoto theme={T} settings={settings} showToast={showToast} onApplica={applicaDaFoto} fotoIniziale={fotoCondivisa} onFotoUsata={onFotoUsata} />}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <label style={{ fontSize: '0.62rem', textTransform: 'uppercase', color: T.text2 }}>Data</label>
@@ -911,6 +911,7 @@ export default function App() {
     } catch { return { ...DEFAULT_SETTINGS }; }
   });
   const [editIdx,    setEditIdx]    = useState(null);
+  const [fotoCondivisa, setFotoCondivisa] = useState(null);
   const [confirmIdx, setConfirmIdx] = useState(null);
   const [mesiAperti, setMesiAperti] = useState({});
   const [showConsumo, setShowConsumo] = useState(false);
@@ -976,6 +977,9 @@ export default function App() {
 
   useEffect(() => avviaDiario(), []);
   useEffect(() => { loadRicariche(); }, []);
+
+  // Foto condivisa da altre app verso EVFuel: apre «Nuova ricarica» e la legge nel popup «Compila da foto».
+  useEffect(() => ascoltaFotoCondivisa((f) => { setEditIdx(null); setView('nuovo'); setFotoCondivisa(f); }), []);
 
   // Widget Android: aggiorna i dati ad ogni cambio delle ricariche e quando l'app torna visibile.
   const [widgetTick, setWidgetTick] = useState(0);
@@ -1522,7 +1526,7 @@ export default function App() {
           </>
         )}
 
-        {view === 'nuovo' && <FormRicarica settings={settings} ricariche={ricariche} editIdx={null} onSave={salvaRicarica} onCancel={() => setView('home')} showToast={showToast} theme={theme} />}
+        {view === 'nuovo' && <FormRicarica settings={settings} ricariche={ricariche} editIdx={null} onSave={salvaRicarica} onCancel={() => setView('home')} showToast={showToast} theme={theme} fotoCondivisa={fotoCondivisa} onFotoUsata={() => setFotoCondivisa(null)} />}
 
         {view === 'grafici' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -1606,6 +1610,10 @@ export default function App() {
                   <div>
                     <label style={{ fontSize: '0.65rem', color: theme.text2 }}>PREZZO PREDEFINITO (€/kWh)</label>
                     <SetNum value={settings.prezzo} onValue={v => setSettings(st => ({ ...st, prezzo: v }))} style={inputSt(theme)} />
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.65rem', color: theme.text2 }}>% DOPO PREDEFINITA (nuova ricarica)</label>
+                    <SetNum value={settings.pctDopo != null ? settings.pctDopo : 80} decimals={false} onValue={v => setSettings(st => ({ ...st, pctDopo: v }))} style={inputSt(theme)} />
                   </div>
                 </div>
               )}

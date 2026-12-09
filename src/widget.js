@@ -67,3 +67,39 @@ export function preparaDatiWidget(ricariche, settings) {
   } : null;
   return { v: 1, mese, ultima, consumo };
 }
+
+// ── Foto condivisa da altre app (Galleria, ecc.) verso EVFuel ──
+function pluginWidget() {
+  const C = leggiCapacitor();
+  if (!_plugin) _plugin = C.registerPlugin('EvfuelWidget');
+  return _plugin;
+}
+
+function base64InFile(b64, mime) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  const ext = (mime || '').includes('png') ? 'png' : (mime || '').includes('webp') ? 'webp' : 'jpg';
+  return new File([arr], 'condivisa.' + ext, { type: mime || 'image/jpeg' });
+}
+
+// Se c'è una foto in attesa (condivisa dall'esterno) la restituisce come File, altrimenti null.
+export async function leggiFotoCondivisa() {
+  if (!widgetDisponibile()) return null;
+  try {
+    const r = await pluginWidget().fotoCondivisa();
+    return (r && r.presente && r.base64) ? base64InFile(r.base64, r.mime) : null;
+  } catch (e) { return null; }
+}
+
+// Chiama cb(File) ogni volta che arriva una foto condivisa. Restituisce la funzione per smettere di ascoltare.
+export function ascoltaFotoCondivisa(cb) {
+  if (!widgetDisponibile()) return () => {};
+  let h = null, attivo = true;
+  const controlla = async () => { const f = await leggiFotoCondivisa(); if (f && attivo) cb(f); };
+  try {
+    Promise.resolve(pluginWidget().addListener('fotoCondivisa', controlla)).then((x) => { h = x; }).catch(() => {});
+  } catch (e) { /* nessun listener */ }
+  controlla();
+  return () => { attivo = false; try { if (h && h.remove) h.remove(); } catch (e) { /* ok */ } };
+}

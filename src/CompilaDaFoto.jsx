@@ -250,6 +250,24 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     return () => document.removeEventListener("paste", onPaste);
   }, [aperto]);
 
+  // Pulsante «Incolla»: legge l'immagine dagli appunti (Android/Chrome chiede il permesso la prima volta)
+  async function incollaDaAppunti() {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) throw new Error("appunti non disponibili");
+      const voci = await navigator.clipboard.read();
+      const files = [];
+      for (const v of voci) {
+        const tipo = v.types.find((t) => t.startsWith("image/"));
+        if (tipo) { const b = await v.getType(tipo); files.push(new File([b], `appunti.${tipo.split("/")[1] || "png"}`, { type: tipo })); }
+      }
+      if (!files.length) { dire("⚠️ Negli appunti non c'è un'immagine", "#f59e0b"); return; }
+      leggiFoto(files);
+    } catch (err) {
+      traccia("OCR", `Incolla dagli appunti: ${String((err && err.message) || err).slice(0, 80)}`);
+      dire("⚠️ Appunti non leggibili: tieni premuto nel riquadro e scegli Incolla", "#f59e0b");
+    }
+  }
+
   function suDrop(e) {
     e.preventDefault();
     setTrascino(false);
@@ -277,6 +295,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
               onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; leggiFoto(f); }} />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button style={primario} disabled={fase === "lettura"} onClick={() => inputRef.current && inputRef.current.click()}>{fase === "lettura" ? "Lettura in corso…" : "Scegli foto"}</button>
+              <button style={bottone} disabled={fase === "lettura"} onClick={incollaDaAppunti}>📋 Incolla</button>
               {lette.length > 0 && fase !== "lettura" && <button style={bottone} onClick={azzera}>Azzera</button>}
               <button style={bottone} onClick={() => copiaCosa("log OCR", logOcr() || "(nessun log OCR)")}>📋 Copia log</button>
             </div>
@@ -284,8 +303,10 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
               onDragOver={(e) => { e.preventDefault(); if (!trascino) setTrascino(true); }}
               onDragLeave={() => setTrascino(false)}
               onDrop={suDrop}
-              style={{ marginTop: 8, padding: "16px 10px", textAlign: "center", borderRadius: 12, border: `2px dashed ${trascino ? T.accent : T.border}`, background: trascino ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.03)", color: T.text2, fontSize: "0.78rem", fontWeight: 600 }}>
-              {fase === "lettura" ? "Lettura in corso…" : "Trascina qui la foto oppure incollala (Ctrl+V)"}
+              contentEditable suppressContentEditableWarning inputMode="none" spellCheck={false}
+              onBeforeInput={(e) => e.preventDefault()}
+              style={{ outline: "none", caretColor: "transparent", userSelect: "text", marginTop: 8, padding: "16px 10px", textAlign: "center", borderRadius: 12, border: `2px dashed ${trascino ? T.accent : T.border}`, background: trascino ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.03)", color: T.text2, fontSize: "0.78rem", fontWeight: 600 }}>
+              {fase === "lettura" ? "Lettura in corso…" : "Tieni premuto qui e scegli Incolla (oppure trascina la foto / Ctrl+V)"}
             </div>
             <div style={{ marginTop: 6, fontSize: "0.68rem", color: T.text2 }}>Scegli, trascina o incolla le foto (anche insieme): cruscotto, oppure le 3 schermate dell'app: km totali, batteria, statistiche. Puoi anche condividerle con EVFuel da Galleria: si apre qui già letto.</div>
 

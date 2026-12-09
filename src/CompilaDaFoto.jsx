@@ -39,18 +39,21 @@ function FotoConQuadratini({ anteprima, T, numero }) {
             width: `${((m.bbox.x1 - m.bbox.x0) / w) * 100}%`, height: `${((m.bbox.y1 - m.bbox.y0) / h) * 100}%`,
             border: "2px solid #22c55e", borderRadius: 3, boxSizing: "border-box" }}>
             <span style={{ position: "absolute", left: -2, top: -16, minWidth: 16, height: 16, padding: "0 3px", background: "#22c55e", color: "#04121a",
-              fontSize: 11, fontWeight: 800, lineHeight: "16px", textAlign: "center", borderRadius: 3, boxSizing: "border-box" }}>{i + 1}</span>
+              fontSize: 11, fontWeight: 800, lineHeight: "16px", textAlign: "center", borderRadius: 3, boxSizing: "border-box" }}>{numeroMarcatore(m, i)}</span>
           </div>
         ))}
       </div>
       <div style={{ fontSize: "0.7rem", color: T.text2, marginTop: 4 }}>
         {marcatori.length
-          ? marcatori.map((m, i) => <div key={m.campo}><b style={{ color: "#22c55e" }}>{i + 1}</b> = {(m.campi || [m.campo]).filter((c) => campi[c] != null).map((c, k) => <span key={c}>{k > 0 ? " · " : ""}{etichettaCampo(c)}: <span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span></span>)}</div>)
+          ? marcatori.map((m, i) => <div key={m.campo}><b style={{ color: "#22c55e" }}>{numeroMarcatore(m, i)}</b> = {(m.campi || [m.campo]).filter((c) => campi[c] != null).map((c, k) => <span key={c}>{k > 0 ? " · " : ""}{etichettaCampo(c)}: <span style={{ fontFamily: "monospace" }}>{String(campi[c])}</span></span>)}</div>)
           : "Nessun campo da segnare su questa foto."}
       </div>
     </div>
   );
 }
+
+// numero del quadratino: il riquadro del grafico (giorno + kWh insieme) è sempre il 3
+const numeroMarcatore = (m, i) => (m.campo === "tooltip" ? 3 : i + 1);
 
 const fotoCompleta = (tipo, c) => tipo === "km" ? c.km != null : tipo === "batteria" ? c.pct_prima != null : tipo === "cruscotto" ? (c.km != null && c.pct_prima != null) : tipo === "energia" ? (c.kwh_eff != null && c.data != null) : false;
 

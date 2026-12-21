@@ -102,13 +102,16 @@ export async function eseguiAggiornamentoApp({ repo, buildInstallata, buildNuova
         passi.map(p => `${p.etichetta}: ${formatoMb(p.size)} MB`))
       try {
         dettaglio("scarico e applico le patch")
-        await chiama("eseguiAggiornamento", {
+        const esito = await chiama("eseguiAggiornamento", {
           baseUrl: baseUrlCanale(repo),
           passi,
           partenza: piano.usaBase ? "base" : "installata",
           shaBase: piano.base ? piano.base.sha256 || "" : "",
           shaFinale: piano.target.sha256,
         })
+        if (esito) scrivi("installazione", "Aggiornamento: installazione aperta", "Dati per capire l'avviso di Play Protect.", [
+          `metodo: ${esito.metodo}`, `installata da: ${esito.installataDa}`, `sha256 APK: ${esito.sha256}`,
+        ])
         break
       } catch (e) {
         const m = testoErrore(e)

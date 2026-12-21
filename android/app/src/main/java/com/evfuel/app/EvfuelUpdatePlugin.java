@@ -554,16 +554,34 @@ public class EvfuelUpdatePlugin extends Plugin {
         apriInstallatore(call, apk);
     }
 
+    // Per il Log: chi ha installato la versione in uso.
+    private String chiHaInstallato() {
+        try {
+            String nome = getContext().getPackageName();
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            String da = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? pm.getInstallSourceInfo(nome).getInstallingPackageName()
+                    : pm.getInstallerPackageName(nome);
+            return da == null ? "sconosciuto" : da;
+        } catch (Exception e) {
+            return "sconosciuto";
+        }
+    }
+
     private void apriInstallatore(PluginCall call, File apk) {
         try {
             Uri uri = FileProvider.getUriForFile(
                     getContext(), getContext().getPackageName() + ".fileprovider", apk);
-            Intent install = new Intent(Intent.ACTION_VIEW);
-            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            // Stesso modo di aprire l'installazione di DartPDF.
+            Intent install = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            install.setData(uri);
             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             getActivity().startActivity(install);
             JSObject result = new JSObject();
             result.put("avviato", true);
+            result.put("metodo", "ACTION_INSTALL_PACKAGE");
+            result.put("sha256", sha256(apk));
+            result.put("installataDa", chiHaInstallato());
             call.resolve(result);
         } catch (Exception e) {
             call.reject("Impossibile aprire l'installatore Android: " + e.getMessage());

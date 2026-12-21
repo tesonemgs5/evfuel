@@ -78,6 +78,10 @@ export async function eseguiAggiornamentoApp({ repo, buildInstallata, buildNuova
     scrivi("avanzamento", "Aggiornamento: avanzamento non in tempo reale", testoErrore(e), [])
   }
   try {
+    // Il download continua anche passando ad altre app (servizio Android con notifica).
+    try { await chiama("avviaSecondoPiano", {}, 5000) } catch (e) {
+      scrivi("secondopiano", "Aggiornamento: secondo piano non disponibile", testoErrore(e), [])
+    }
     onStato({ fase: "preparazione", frazione: null, passi: [], fatti: 0, intestazione: null, errore: null, dettaglio: "leggo l'elenco delle patch" })
     const r = await chiama("leggiTesto", { url: urlCanale(repo, "patches.json") }, 20000)
     const manifest = JSON.parse(r.testo)
@@ -127,6 +131,7 @@ export async function eseguiAggiornamentoApp({ repo, buildInstallata, buildNuova
       "Scaricato nella cache dell'app e verificato: apertura del programma di installazione Android.",
       passi.map(p => `${p.etichetta}: ${formatoMb(p.size)} MB`))
   } finally {
+    try { await chiama("fermaSecondoPiano", {}, 5000) } catch { /* gia' fermo */ }
     try { await ascolto.remove() } catch { /* gia' rimosso */ }
   }
 }

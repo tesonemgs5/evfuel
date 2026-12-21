@@ -38,6 +38,44 @@ public class EvfuelUpdatePlugin extends Plugin {
 
     private final ExecutorService downloadExecutor = Executors.newSingleThreadExecutor();
 
+    private boolean visibile = true;
+    private PluginCall installazioneInAttesa;
+    private File apkInAttesa;
+
+    @Override
+    protected void handleOnStart() {
+        super.handleOnStart();
+        visibile = true;
+        ScaricoService.togliPronto(getContext());
+        if (installazioneInAttesa != null) {
+            PluginCall call = installazioneInAttesa;
+            installazioneInAttesa = null;
+            avviaInstallazione(call, apkInAttesa);
+        }
+    }
+
+    @Override
+    protected void handleOnStop() {
+        visibile = false;
+        super.handleOnStop();
+    }
+
+    @PluginMethod
+    public void avviaSecondoPiano(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33 && getContext().checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            getActivity().requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7411);
+        }
+        ScaricoService.avvia(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void fermaSecondoPiano(PluginCall call) {
+        ScaricoService.ferma(getContext());
+        call.resolve();
+    }
+
     @PluginMethod
     public void scaricaEInstalla(PluginCall call) {
         String tag = call.getString("tag");
@@ -274,6 +312,9 @@ public class EvfuelUpdatePlugin extends Plugin {
         dati.put("byteLetti", letti);
         dati.put("byteTotali", byteTotali);
         notifyListeners("avanzamentoAggiornamento", dati);
+        if ("scarico".equals(fase) && byteTotali > 0) {
+            ScaricoService.avanzamento(getContext(), (int) Math.min(100, letti * 100 / byteTotali));
+        }
     }
 
     private void scaricaConAvanzamento(String urlText, File destinazione, int indice, int totale,
@@ -479,6 +520,13 @@ public class EvfuelUpdatePlugin extends Plugin {
     }
 
     private void avviaInstallazione(PluginCall call, File apk) {
+        // In secondo piano Android non lascia aprire l'installatore: si avvisa e si aspetta il rientro.
+        if (!visibile) {
+            installazioneInAttesa = call;
+            apkInAttesa = apk;
+            ScaricoService.pronto(getContext());
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !getContext().getPackageManager().canRequestPackageInstalls()) {
             Intent settings = new Intent(

@@ -208,7 +208,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     setTimeout(() => setAperto(false), 1300);
   }
 
-  // Il pannello «Dove metto i dati?» sta in alto e resta visibile con la scelta evidenziata.
+  // Il pannello «Dove metto i dati?» sta in fondo e resta visibile con la scelta evidenziata.
   function scegliNuova() {
     setElenco(false);
     if (scelta) inNuova(scelta.campi, scelta.tutti);
@@ -220,7 +220,7 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
     if (!haRicariche || versoNuova) { inNuova(cs, tutti); return; }
     setScelta({ campi: cs, tutti });
     setElenco(false);
-    dire("👆 Scegli in alto dove mettere i dati", "#f59e0b");
+    dire("👆 Scegli in basso dove mettere i dati", "#f59e0b");
   }
 
   // ✕: toglie un dato letto male (non verrà applicato)
@@ -329,34 +329,6 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                 <button title="Chiudi" aria-label="Chiudi" style={{ ...bottone, padding: "6px 12px", fontSize: "0.9rem" }} onClick={() => setAperto(false)}>✕</button>
               </div>
               {esito && <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: 10, background: "rgba(34,197,94,0.18)", border: "1px solid #22c55e", color: T.text, fontSize: "0.8rem", fontWeight: 700 }}>{esito}</div>}
-              {haRicariche && fase === "pronto" && campi && Object.keys(campi).length > 0 && (
-                <div style={{ marginTop: 8, border: `1px solid ${scelta ? "#f59e0b" : T.border}`, borderRadius: 12, padding: 8 }}>
-                  <div style={{ fontSize: "0.72rem", fontWeight: 700, marginBottom: 6 }}>Dove metto i dati?</div>
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button style={versoNuova ? primario : bottone} onClick={scegliNuova}>{versoNuova ? "✓ " : ""}➕ Nuova ricarica</button>
-                    <button style={elenco ? primario : bottone} onClick={() => setElenco((v) => !v)}>📝 Già inserita</button>
-                  </div>
-                  {elenco && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, maxHeight: "28vh", overflowY: "auto" }}>
-                      {ricariche.map((r, idx) => ({ r, idx }))
-                        .sort((x, y) => String(y.r.data).localeCompare(String(x.r.data)))
-                        .slice(0, 20)
-                        .map(({ r, idx }) => {
-                          const manca = campiMancanti(r, campi);
-                          const nomi = Object.keys(manca).map(etichettaCampo).join(", ");
-                          const d = String(r.data || "");
-                          return (
-                            <button key={r.id ?? idx} disabled={!nomi} onClick={() => inEsistente(idx, manca)}
-                              style={{ ...bottone, textAlign: "left", opacity: nomi ? 1 : 0.5, borderColor: nomi ? T.accent : T.border }}>
-                              <div>{d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}{r.luogo ? ` · ${r.luogo}` : ""}{r.km ? ` · ${r.km} km` : ""}</div>
-                              <div style={{ fontSize: "0.66rem", fontWeight: 500, color: T.text2 }}>{nomi ? `Aggiungo: ${nomi}` : "Ha già questi dati"}</div>
-                            </button>
-                          );
-                        })}
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
             <input ref={inputRef} type="file" accept="image/*" multiple style={{ display: "none" }}
               onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ""; leggiFoto(f); }} />
@@ -418,6 +390,34 @@ export default function CompilaDaFoto({ theme: T, settings, showToast, onApplica
                   <button style={bottone} onClick={() => copiaCosa("JSON", JSON.stringify(campi, null, 2))}>📋 Copia JSON</button>
                   {testoLetto && <button style={bottone} onClick={() => copiaCosa("testo letto", testoLetto)}>📋 Copia testo letto</button>}
                 </div>
+              {haRicariche && fase === "pronto" && campi && Object.keys(campi).length > 0 && (
+                <div style={{ marginTop: 8, border: `1px solid ${scelta ? "#f59e0b" : T.border}`, borderRadius: 12, padding: 8 }}>
+                  <div style={{ fontSize: "0.72rem", fontWeight: 700, marginBottom: 6 }}>Dove metto i dati?</div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button style={versoNuova ? primario : bottone} onClick={scegliNuova}>{versoNuova ? "✓ " : ""}➕ Nuova ricarica</button>
+                    <button style={elenco ? primario : bottone} onClick={() => setElenco((v) => !v)}>📝 Già inserita</button>
+                  </div>
+                  {elenco && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8, maxHeight: "28vh", overflowY: "auto" }}>
+                      {ricariche.map((r, idx) => ({ r, idx }))
+                        .sort((x, y) => String(y.r.data).localeCompare(String(x.r.data)))
+                        .slice(0, 20)
+                        .map(({ r, idx }) => {
+                          const manca = campiMancanti(r, campi);
+                          const nomi = Object.keys(manca).map(etichettaCampo).join(", ");
+                          const d = String(r.data || "");
+                          return (
+                            <button key={r.id ?? idx} disabled={!nomi} onClick={() => inEsistente(idx, manca)}
+                              style={{ ...bottone, textAlign: "left", opacity: nomi ? 1 : 0.5, borderColor: nomi ? T.accent : T.border }}>
+                              <div>{d.slice(8, 10)}/{d.slice(5, 7)}/{d.slice(0, 4)}{r.luogo ? ` · ${r.luogo}` : ""}{r.km ? ` · ${r.km} km` : ""}</div>
+                              <div style={{ fontSize: "0.66rem", fontWeight: 500, color: T.text2 }}>{nomi ? `Aggiungo: ${nomi}` : "Ha già questi dati"}</div>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  )}
+                </div>
+              )}
               </div>
             )}
           </div>

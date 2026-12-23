@@ -63,6 +63,24 @@ export function DialogoDisponibile({ info, onPiuTardi, onSalta, onAggiorna }) {
   )
 }
 
+// L'installazione consegnata ad Android non e' andata a buon fine: la cache e' gia' stata svuotata,
+// "Scarica di nuovo" riparte da zero.
+export function DialogoInstallazioneFallita({ target, fallimenti, onRiprova, onChiudi }) {
+  const volte = fallimenti > 1 ? ` (tentativo ${fallimenti})` : ""
+  return (
+    <Scheda>
+      <div style={{ textAlign: "center", marginBottom: 16 }}><IconaAggiorna /></div>
+      <div style={{ fontSize: 16, lineHeight: "24px", whiteSpace: "pre-wrap" }}>
+        {`L'aggiornamento alla #${target} non si è installato${volte}.\n\nHo già svuotato la cache dell'aggiornamento: puoi scaricarlo di nuovo da zero.`}
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, marginTop: 28 }}>
+        <button style={bTesto} onClick={onChiudi}>Chiudi</button>
+        <button style={bPieno} onClick={onRiprova}>Scarica di nuovo</button>
+      </div>
+    </Scheda>
+  )
+}
+
 function Barra({ frazione }) {
   const fissa = typeof frazione === "number"
   return (

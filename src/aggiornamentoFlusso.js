@@ -38,6 +38,14 @@ function testoErrore(e) {
   return String((e && (e.message || e.errorMessage)) || e || "errore sconosciuto")
 }
 
+// Svuota la cache dell'aggiornamento sul telefono; torna quanti file ha tolto (0 se non riesce).
+export async function svuotaCacheAggiornamento() {
+  try {
+    const r = await chiama("svuotaCache", {}, 8000)
+    return Number(r && r.tolti) || 0
+  } catch { return 0 }
+}
+
 export async function annullaAggiornamentoApp() {
   try {
     await chiama("annullaAggiornamento", {}, 5000)

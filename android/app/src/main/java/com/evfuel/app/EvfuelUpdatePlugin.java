@@ -217,6 +217,36 @@ public class EvfuelUpdatePlugin extends Plugin {
         });
     }
 
+    // Svuota la cache dell'aggiornamento (APK intero, pezzi a meta', cartella delle patch): serve
+    // quando un'installazione non e' andata a buon fine e si riparte da zero.
+    @PluginMethod
+    public void svuotaCache(PluginCall call) {
+        int tolti = 0;
+        try {
+            File cache = getContext().getCacheDir();
+            tolti += eliminaTutto(new File(cache, "evfuel-update.apk"));
+            tolti += eliminaTutto(new File(cache, "evfuel-update.apk.part"));
+            tolti += eliminaTutto(new File(cache, "evfuel-testo.tmp"));
+            tolti += eliminaTutto(new File(cache, "evfuel-patch"));
+        } catch (Exception e) {
+            // pulizia facoltativa: se non riesce, il download si riprova lo stesso
+        }
+        JSObject r = new JSObject();
+        r.put("tolti", tolti);
+        call.resolve(r);
+    }
+
+    private int eliminaTutto(File f) {
+        if (f == null || !f.exists()) return 0;
+        int n = 0;
+        File[] figli = f.listFiles();
+        if (figli != null) {
+            for (File c : figli) n += eliminaTutto(c);
+        }
+        if (f.delete()) n++;
+        return n;
+    }
+
     @PluginMethod
     public void annullaAggiornamento(PluginCall call) {
         aggiornamentoAnnullato = true;

@@ -99,6 +99,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <!-- Aggiornamento finito: notifica "EVFuel aggiornato". -->
+        <receiver
+            android:name=".AggiornatoReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".ScaricoService"
             android:exported="false"

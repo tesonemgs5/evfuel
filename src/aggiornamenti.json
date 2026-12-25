@@ -1,5 +1,13 @@
 [
   {
+    "n": 2,
+    "titolo": "Verifica aggiornamento",
+    "data": "25 dicembre 2026",
+    "righe": [
+      "Build di verifica per controllare il flusso di aggiornamento in-app."
+    ]
+  },
+  {
     "n": 1,
     "titolo": "Aggiornamenti a patch",
     "data": "9 dicembre 2026",
